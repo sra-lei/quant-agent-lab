@@ -7,6 +7,7 @@ import {
   FundOutlined,
   ProfileOutlined,
   RobotOutlined,
+  SettingOutlined,
   StockOutlined,
 } from '@ant-design/icons'
 import { Link, Outlet, useLocation } from 'react-router-dom'
@@ -22,6 +23,7 @@ const items = [
   { key: '/reports', icon: <FileTextOutlined />, label: <Link to="/reports">报告</Link> },
   { key: '/runs', icon: <ProfileOutlined />, label: <Link to="/runs">运行记录</Link> },
   { key: '/reviews', icon: <FileSearchOutlined />, label: <Link to="/reviews">复盘</Link> },
+  { key: '/settings', icon: <SettingOutlined />, label: <Link to="/settings">设置</Link> },
 ]
 
 export default function AppLayout() {

@@ -196,6 +196,49 @@ def validate_tools(keys: list[str]) -> list[str]:
     return [k for k in keys if k not in CATALOG]
 
 
+# ------------------------------------------------------------------ 依赖与自检
+#: 每个工具**真实**依赖的资源。取值：
+#:   'provider'   需要当前数据源在线（market.* 与 calc.indicators）
+#:   'zvt_local'  需要本地 ~/zvt-home 的 zvt 库可读
+#:   'llm'        需要真实 LLM（mock 模式下不可用）
+#:   'filesystem' 需要可写 reports/ 目录
+#:   None         纯计算，恒可用
+#:
+#: ⚠️ calc.indicators 名字看起来是纯计算，实现里却要调 provider.quotes 拉行情，
+#:    依赖是 provider —— 这是最容易误判的一条，改依赖前先看 handler。
+TOOL_REQUIRES: dict[str, str | None] = {
+    "market.quotes": "provider",
+    "market.fundamentals": "provider",
+    "market.announcements": "provider",
+    "market.breadth": "provider",
+    "calc.indicators": "provider",
+    "calc.score": None,
+    "llm.complete": "llm",
+    "report.write": "filesystem",
+    "zvt.kline": "zvt_local",
+    "zvt.limit_board": "zvt_local",
+    "zvt.breadth": "zvt_local",
+}
+
+#: 自检用的样例参数。必须是最小成本、能稳定跑通的组合。
+TOOL_SAMPLE_ARGS: dict[str, dict] = {
+    "market.quotes": {"code": "600519", "days": 5},
+    "market.fundamentals": {"code": "600519", "period": "2026Q3"},
+    "market.announcements": {"code": "600519", "days": 30},
+    "market.breadth": {},
+    "calc.indicators": {"code": "600519", "window": 20},
+    "calc.score": {"pe": 21.67, "roe": 0.2377, "growth": 0.12},
+    "llm.complete": {"prompt": "只回复两个字：正常"},
+    "report.write": {"title": "工具自检", "body": "这是一条工具自检记录。"},
+    "zvt.kline": {"code": "600519", "days": 10},
+    "zvt.limit_board": {},
+    "zvt.breadth": {},
+}
+
+#: 需要花钱/耗时的工具，批量测试时默认跳过
+TOOL_COSTLY = {"llm.complete"}
+
+
 def openai_tools(keys: list[str]) -> list[dict]:
     """把选中的工具转成 OpenAI function calling 的 tools 参数。"""
     out: list[dict] = []

@@ -14,6 +14,7 @@ import Runs from './pages/Runs'
 import Reviews from './pages/Reviews'
 import Agents from './pages/Agents'
 import Reports from './pages/Reports'
+import Settings from './pages/Settings'
 import './styles.css'
 
 const queryClient = new QueryClient({
@@ -35,6 +36,7 @@ createRoot(document.getElementById('root')!).render(
               <Route path="reports" element={<Reports />} />
               <Route path="runs" element={<Runs />} />
               <Route path="reviews" element={<Reviews />} />
+              <Route path="settings" element={<Settings />} />
             </Route>
           </Routes>
         </BrowserRouter>

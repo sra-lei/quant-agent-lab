@@ -431,6 +431,57 @@ export interface ErMaiStopSuggest {
   signal_date?: string
 }
 
+// ---------------------------------------------------------------- settings
+export interface ProviderInfo {
+  name: string
+  label: string
+  description: string
+  limits: string
+  configured: boolean
+  active: boolean
+  ok: boolean | null
+  detail: string
+  latency_ms: number | null
+}
+
+export interface ToolInfo {
+  key: string
+  label: string
+  description: string
+  params: string[]
+  requires: string | null
+  requires_label: string
+  status: 'ok' | 'blocked'
+  reason: string
+  costly: boolean
+  sample_args: Record<string, unknown>
+}
+
+export interface ToolsResp {
+  items: ToolInfo[]
+  total: number
+  ok_count: number
+  dependencies: Record<string, { ok: boolean; detail: string }>
+}
+
+export interface ToolTestResult {
+  key: string
+  ok: boolean
+  error: string | null
+  latency_ms: number
+  preview: string
+  sample_args?: Record<string, unknown>
+}
+
+export interface ToolTestAllResp {
+  results: ToolTestResult[]
+  passed: number
+  failed: string[]
+  skipped: string[]
+  total: number
+  total_ms: number
+}
+
 export const api = {
   health: () => get<Health>('/health'),
   signals: () => get<Signal[]>('/signals'),
@@ -505,4 +556,18 @@ export const api = {
     return get<ErMaiReview>(`/er-mai/review${s ? `?${s}` : ''}`)
   },
   erMaiHealth: () => get<ErMaiHealth>('/er-mai/health'),
+
+  // ---- 设置：数据源与工具
+  settingsProviders: (probe = true) =>
+    get<ProviderInfo[]>(`/settings/providers?probe=${probe}`),
+  settingsTestProvider: (name: string) =>
+    post<{ name: string; ok: boolean; detail: string; latency_ms: number; configured: boolean }>(
+      `/settings/providers/${encodeURIComponent(name)}/test`,
+      {},
+    ),
+  settingsTools: (probe = true) => get<ToolsResp>(`/settings/tools?probe=${probe}`),
+  settingsTestTool: (key: string) =>
+    post<ToolTestResult>(`/settings/tools/${encodeURIComponent(key)}/test`, {}),
+  settingsTestAll: (includeCostly = false) =>
+    post<ToolTestAllResp>(`/settings/tools/test-all?include_costly=${includeCostly}`, {}),
 }
