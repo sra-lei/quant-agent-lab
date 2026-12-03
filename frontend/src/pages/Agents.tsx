@@ -260,14 +260,32 @@ export default function Agents() {
     {
       title: '工具',
       dataIndex: 'tools',
-      width: 220,
+      width: 240,
       render: (tools: string[]) =>
         tools.length ? (
-          <Space size={[0, 4]} wrap>
+          // 每个工具独占一格、不换行；多列铺开
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fill, minmax(96px, 1fr))',
+              gap: '4px 8px',
+            }}
+          >
             {tools.map((t) => (
-              <Tag key={t}>{t}</Tag>
+              <Tag
+                key={t}
+                title={t}
+                style={{
+                  margin: 0,
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {t}
+              </Tag>
             ))}
-          </Space>
+          </div>
         ) : (
           <Text type="secondary">无</Text>
         ),
@@ -280,9 +298,12 @@ export default function Agents() {
     },
     {
       title: '操作',
-      width: 220,
+      width: 120,
+      // 固定在右侧：表格横向滚动时操作按钮始终可见
+      fixed: 'right',
       render: (_, row) => (
-        <Space>
+        // 四个按钮竖排，一行一个
+        <Space direction="vertical" size={0} align="start">
           <Button size="small" type="link" icon={<HistoryOutlined />} onClick={() => setHistoryAgent(row)}>
             版本
           </Button>
@@ -336,7 +357,7 @@ export default function Agents() {
         columns={columns}
         dataSource={agents ?? []}
         pagination={false}
-        scroll={{ x: 1240 }}
+        scroll={{ x: 1160 }}
       />
 
       <Drawer
