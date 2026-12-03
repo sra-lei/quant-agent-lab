@@ -3,7 +3,6 @@ import { Layout, Menu } from 'antd'
 import {
   DashboardOutlined,
   ExperimentOutlined,
-  FileSearchOutlined,
   FileTextOutlined,
   FundOutlined,
   ProfileOutlined,
@@ -23,7 +22,6 @@ const items = [
   { key: '/agents', icon: <RobotOutlined />, label: <Link to="/agents">智能体</Link> },
   { key: '/reports', icon: <FileTextOutlined />, label: <Link to="/reports">报告</Link> },
   { key: '/runs', icon: <ProfileOutlined />, label: <Link to="/runs">运行记录</Link> },
-  { key: '/reviews', icon: <FileSearchOutlined />, label: <Link to="/reviews">复盘</Link> },
   {
     key: '/settings',
     icon: <SettingOutlined />,
