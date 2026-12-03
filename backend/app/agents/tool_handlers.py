@@ -259,7 +259,7 @@ def _zvt_kline(_ctx: ToolContext, args: dict[str, Any]) -> dict:
         return {"error": "缺少参数 code"}
     days = int(args.get("days") or 60)
 
-    from app.data.zvt_local import default_store
+    from app.repo.zvt_local import default_store
 
     try:
         data = default_store().kline(code, days)
@@ -273,7 +273,7 @@ def _zvt_kline(_ctx: ToolContext, args: dict[str, Any]) -> dict:
 
 
 def _zvt_limit_board(_ctx: ToolContext, args: dict[str, Any]) -> dict:
-    from app.data.zvt_local import default_store, parse_date
+    from app.repo.zvt_local import default_store, parse_date
 
     store = default_store()
     try:
@@ -284,7 +284,7 @@ def _zvt_limit_board(_ctx: ToolContext, args: dict[str, Any]) -> dict:
 
 
 def _zvt_breadth(_ctx: ToolContext, args: dict[str, Any]) -> dict:
-    from app.data.zvt_local import default_store, parse_date
+    from app.repo.zvt_local import default_store, parse_date
 
     store = default_store()
     try:
