@@ -31,6 +31,8 @@ ZVT_HOME = Path(os.environ.get("ZVT_HOME", "~/zvt-home")).expanduser()
 SIGNAL_DB = ZVT_HOME / "trade_signals.db"
 META_DB = ZVT_HOME / "data" / "em" / "em_stock_meta.db"
 KDATA_DB = ZVT_HOME / "data" / "em" / "em_stock_1d_hfq_kdata.db"
+#: 不复权（真实成交价）——现价、止损、买入价一律用这张，不能用 hfq
+RAW_DB = ZVT_HOME / "data" / "em" / "em_stock_1d_kdata.db"
 ZEN_DB = ZVT_HOME / "data" / "zvt" / "zvt_stock_1d_zen_factor.db"
 #: 策略每天写出的运行快照（JSON，一天一个文件）
 SNAPSHOT_DIR = ZVT_HOME / "logs" / "daily"
@@ -252,10 +254,11 @@ def fractal_low(code: str, signal_date: str) -> float | None:
     用于自动生成止损位：``stop_loss = fractal_low * (1 - STOP_LOSS_PCT)``。
     数据缺失返回 None（前端留空由用户手填），不返回 0 冒充。
     """
-    conn = _connect(KDATA_DB)
+    # 止损必须是真实可挂单的价格，所以读不复权库（raw），不是 hfq
+    conn = _connect(RAW_DB)
     try:
         rows = conn.execute(
-            """SELECT low FROM stock_1d_hfq_kdata
+            """SELECT low FROM stock_1d_kdata
                WHERE entity_id = ? AND timestamp <= ?
                ORDER BY timestamp DESC LIMIT ?""",
             (_entity_id(code), f"{signal_date} 23:59:59", FRACTAL_LOW_BARS),
@@ -570,11 +573,11 @@ def latest_closes(codes: list[str], as_of: str | None = None) -> dict[str, float
     """每只股票截至 as_of 的最新收盘价（用于持仓浮盈亏）。"""
     if not codes:
         return {}
-    conn = _connect(KDATA_DB)
+    conn = _connect(RAW_DB)   # 现价用真实成交价
     try:
         out: dict[str, float] = {}
         for code in codes:
-            sql = "SELECT close FROM stock_1d_hfq_kdata WHERE entity_id = ?"
+            sql = "SELECT close FROM stock_1d_kdata WHERE entity_id = ?"
             params: list[Any] = [_entity_id(code)]
             if as_of:
                 sql += " AND substr(timestamp,1,10) <= ?"

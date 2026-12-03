@@ -37,10 +37,10 @@ PROVIDER_META: dict[str, dict[str, str]] = {
         "description": "自然语言取数，覆盖面广",
         "limits": "单次最多 20 个交易日；不提供公告",
     },
-    "tdx_mcp": {
-        "label": "通达信 · 结构化 MCP",
-        "description": "结构化工具接口，提供行情与公告",
-        "limits": "不提供基本面",
+    "tdx_tqlex": {
+        "label": "通达信 · TQLEX",
+        "description": "结构化 HTTP 接口，按 Entry 路由，返回 JSON",
+        "limits": "无公告、无市场宽度；TQFlag 复权参数不生效（恒不复权）",
     },
     "wind_mcp": {
         "label": "Wind MCP",
@@ -63,9 +63,10 @@ def provider_configured(name: str) -> bool:
     """是否具备最基本的配置（不代表连得上）。"""
     if name == "mock":
         return True
-    if name in ("tdx_wenda", "tdx_mcp"):
-        # 两个适配器共用 TDX_MCP_* 配置
+    if name == "tdx_wenda":
         return bool(settings.tdx_mcp_endpoint)
+    if name == "tdx_tqlex":
+        return bool(settings.tdx_mcp_token)   # TQLEX 端点有默认值，只需 token
     if name == "wind_mcp":
         return bool(settings.wind_mcp_endpoint)
     return False

@@ -55,6 +55,10 @@ class Settings:
     data_provider: str = field(default_factory=lambda: _env("DATA_PROVIDER", "mock"))
     tdx_mcp_endpoint: str = field(default_factory=lambda: _env("TDX_MCP_ENDPOINT"))
     tdx_mcp_token: str = field(default_factory=lambda: _env("TDX_MCP_TOKEN"))
+    #: 通达信 TQLEX 结构化 HTTP API（与 MCP 端点不是同一个东西）
+    tdx_tqlex_endpoint: str = field(
+        default_factory=lambda: _env("TDX_TQLEX_ENDPOINT", "http://tdxhub.icfqs.com:7615/TQLEX")
+    )
     wind_mcp_endpoint: str = field(default_factory=lambda: _env("WIND_MCP_ENDPOINT"))
     wind_mcp_token: str = field(default_factory=lambda: _env("WIND_MCP_TOKEN"))
 

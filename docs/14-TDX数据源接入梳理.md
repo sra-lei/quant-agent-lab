@@ -185,3 +185,56 @@ README 声称：`0`=不复权、`11`=前复权（默认）、`12`=后复权。
 | 3 | PBFXT 一次能拉多少根 | `WantNum=2000` 试全历史，看是否分页 |
 | 4 | 板块指数（881xxx）能否取 | `tdx_quotes code="881002" setcode="1"` |
 | 5 | 公告去哪找 | 通达信无，需另找源（交易所公告、巨潮） |
+
+---
+
+## 7. 落地情况（2026-12-03 已实现）
+
+### 7.1 `tdx_mcp` 已下线
+
+- `app/data/tdx_mcp.py` **已删除**（git 历史可恢复）
+- 从 `registry.available_providers()` 移除，设置页不再出现
+- 删除原因写进代码注释：它调用 `kline` / `realtime_quote` / `announcement` / `market_breadth`
+  四个工具，而 MCP 服务端只暴露 `tdx_wenda_quotes` 一个，**必然 400**
+
+### 7.2 新增 `app/data/tdx_tqlex.py`
+
+| 方法 | 实现 | 状态 |
+|---|---|---|
+| `health()` | `TdxShare.PBHQInfo` 取 600519 现价 | ✅ 70ms |
+| `quotes(codes, start, end)` | `TdxShare.PBFXT` 日线，单页 700 根、`Startxh` 翻页最多 3 页 | ✅ |
+| `fundamentals(codes, period)` | `PBHQInfo` 的 `ProInfo.PETTM` + `ExtInfo.MGJZC` 算 PB | ✅（ROE/增速返回 None） |
+| `announcements()` | — | ❌ 抛 `ProviderError`，不伪造 |
+| `market_breadth()` | — | ❌ 抛 `ProviderError`，不伪造 |
+
+配套改动：
+
+- `app/config.py` 新增 `tdx_tqlex_endpoint`，默认 `http://tdxhub.icfqs.com:7615/TQLEX`
+- 复用 `TDX_MCP_TOKEN` 作为 token（同一把 key，已验证）
+- `tool_health.PROVIDER_META` 增加 TQLEX 条目，写明限制
+
+### 7.3 实测对比
+
+| 数据源 | health 耗时 | 说明 |
+|---|---|---|
+| tdx_wenda | 689–1210ms | 自然语言，需解析 |
+| **tdx_tqlex** | **70ms** | 结构化 JSON |
+
+**当前 `DATA_PROVIDER` 仍是 `tdx_wenda`**，未切换——因为 TQLEX 没有市场宽度，
+切换会让 `market.breadth` 直接失效。切换前必须先解决宽度来源。
+
+---
+
+## 8. 待验证事项（下一轮）
+
+| # | 事项 | 结论/线索 | 优先级 |
+|---|---|---|---|
+| 1 | **F10 分报告期数据的列语义** | `TdxSharePCCW.tdxf10_gg_ybpj` + `{Params:[code,"yzyq"]}` 已验证 `ErrorCode=0`，返回 2 个 ResultSet，列名是 `T003/T005/T024/T025/T031...`，**含义未确认**，暂时只透传不映射 | 高（要基本面必过这关） |
+| 2 | **后复权怎么拿** | `TQFlag=12` 实测与 `0` 返回相同，参数被服务端忽略 → **TQLEX 拿不到后复权**，仍需 akshare，或自算复权因子 | 高 |
+| 3 | **市场宽度替代方案** | TQLEX 无聚合接口；`NLPSE:InfoSelectV2` 返回的是**逐股**指标（5000+ 行），要自己做聚合，代价大 | 高（挡住 provider 切换） |
+| 4 | **公告数据源** | 通达信已移除 Wenda 公告工具，TQLEX 也没有 → 需另接交易所公告或巨潮资讯 | 中 |
+| 5 | **PBFXT 更早历史** | 已验 700/页、`Startxh` 翻页有效（2024→2021）；2020 以前是否可达未测 | 低 |
+| 6 | **板块清单是否内置** | `881002` 行情已验证可取；503 条行业清单要不要像插件那样固化进代码，未定 | 低 |
+| 7 | **是否切换 active provider** | 取决于 #2/#3；建议先补宽度再加一个「主备」「按能力路由」的开关（见 docs/13 §9.4） | 中 |
+| 8 | **用 TQLEX 替代 akshare 拉 raw 表** | TQLEX 约 200ms/只，比 akshare 快且稳定；可只让它负责不复权日线，akshare 只负责 hfq | 中 |
+
