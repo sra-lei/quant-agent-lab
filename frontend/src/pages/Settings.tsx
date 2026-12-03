@@ -204,7 +204,7 @@ export default function Settings() {
       dataIndex: 'requires_label',
       width: 110,
       render: (v: string, row) => (
-        <Tooltip title={row.requires ? `依赖 ${DEP_LABEL[row.requires] ?? row.requires}` : '无外部依赖'}>
+        <Tooltip title={row.requires ? `依赖：${row.requires_label}` : '无外部依赖'}>
           <Tag>{v}</Tag>
         </Tooltip>
       ),

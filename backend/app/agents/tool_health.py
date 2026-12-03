@@ -166,6 +166,27 @@ def dependency_state(probe_provider_health: bool = True) -> dict[str, dict[str, 
 
 
 # --------------------------------------------------------------- 工具清单
+def _requires_label(required: str | None, deps: dict[str, dict[str, Any]]) -> str:
+    """把依赖写成具体名称，而不是笼统的「数据源」。
+
+    用户需要一眼看出这个工具到底吃哪条管道（tdx_wenda / tdx_tqlex / 本地库 …），
+    只写「数据源」等于没说。
+    """
+    if required is None:
+        return "无"
+    if required == "provider":
+        return "数据源（%s）" % settings.data_provider
+    if required == "zvt_local":
+        return "本地库（zvt-home）"
+    if required == "llm":
+        detail = str(deps.get("llm", {}).get("detail") or "")
+        model = detail[len("模型 "):] if detail.startswith("模型 ") else "未配置"
+        return "大模型（%s）" % model
+    if required == "filesystem":
+        return "本地磁盘（reports/）"
+    return DEPENDENCY_LABEL.get(required, required)
+
+
 def list_tools(probe_provider_health: bool = True) -> dict[str, Any]:
     deps = dependency_state(probe_provider_health)
     items: list[dict[str, Any]] = []
@@ -186,7 +207,7 @@ def list_tools(probe_provider_health: bool = True) -> dict[str, Any]:
                 "description": spec.description,
                 "params": spec.params,
                 "requires": required,
-                "requires_label": DEPENDENCY_LABEL.get(required or "", "无"),
+                "requires_label": _requires_label(required, deps),
                 "status": status,
                 "reason": reason,
                 "costly": key in TOOL_COSTLY,
