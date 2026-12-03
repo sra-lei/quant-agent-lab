@@ -20,7 +20,7 @@ import {
   Typography,
   message,
 } from 'antd'
-import { DeleteOutlined, FileTextOutlined, HistoryOutlined, InfoCircleOutlined, PlusOutlined, PlayCircleOutlined } from '@ant-design/icons'
+import { DeleteOutlined, EditOutlined, FileTextOutlined, HistoryOutlined, InfoCircleOutlined, PlusOutlined, PlayCircleOutlined } from '@ant-design/icons'
 import { Link } from 'react-router-dom'
 import type { ColumnsType } from 'antd/es/table'
 import {
@@ -291,7 +291,7 @@ export default function Agents() {
           <Button size="small" type="link" icon={<HistoryOutlined />} onClick={() => setHistoryAgent(row)}>
             版本
           </Button>
-          <Button size="small" type="link" onClick={() => openEditor(row)}>
+          <Button size="small" type="link" icon={<EditOutlined />} onClick={() => openEditor(row)}>
             编辑
           </Button>
           <Button
