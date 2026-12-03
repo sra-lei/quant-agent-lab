@@ -15,7 +15,8 @@ import Reviews from './pages/Reviews'
 import Agents from './pages/Agents'
 import Reports from './pages/Reports'
 import Schedules from './pages/Schedules'
-import Settings from './pages/Settings'
+import Providers from './pages/Providers'
+import Tools from './pages/Tools'
 import './styles.css'
 
 const queryClient = new QueryClient({
@@ -35,8 +36,8 @@ createRoot(document.getElementById('root')!).render(
               <Route path="strategies" element={<Strategies />} />
               <Route path="agents" element={<Agents />} />
               <Route path="settings" element={<Navigate to="/settings/providers" replace />} />
-              <Route path="settings/providers" element={<Settings tab="providers" />} />
-              <Route path="settings/tools" element={<Settings tab="tools" />} />
+              <Route path="settings/providers" element={<Providers />} />
+              <Route path="settings/tools" element={<Tools />} />
               <Route path="settings/schedules" element={<Schedules />} />
               <Route path="schedules" element={<Navigate to="/settings/schedules" replace />} />
               <Route path="reports" element={<Reports />} />
