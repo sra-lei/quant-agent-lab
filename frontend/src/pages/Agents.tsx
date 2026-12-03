@@ -4,6 +4,7 @@ import {
   Alert,
   Button,
   Card,
+  Descriptions,
   Divider,
   Drawer,
   Form,
@@ -55,6 +56,8 @@ export default function Agents() {
 
   const [open, setOpen] = useState(false)
   const [editing, setEditing] = useState<AgentConfig | null>(null)
+  // 详情抽屉：点击名称打开，只读展示；可一键转编辑
+  const [detailAgent, setDetailAgent] = useState<AgentConfig | null>(null)
   const [runResult, setRunResult] = useState<AgentRunResult | null>(null)
   const [form] = Form.useForm<FormValues>()
   const formatType = Form.useWatch('output_format_type', form)
@@ -214,11 +217,18 @@ export default function Agents() {
         </Space>
       ),
       dataIndex: 'name',
-      width: 190,
+      width: 240,
       render: (name: string, row) => (
         <div>
           <Space size={6} wrap>
-            <strong>{name}</strong>
+            <Button
+              type="link"
+              size="small"
+              style={{ padding: 0, fontWeight: 600 }}
+              onClick={() => setDetailAgent(row)}
+            >
+              {name}
+            </Button>
             {row.builtin && <Tag color="blue">内置</Tag>}
             {!row.enabled && <Tag>已停用</Tag>}
           </Space>
@@ -241,7 +251,8 @@ export default function Agents() {
     {
       title: '任务描述',
       dataIndex: 'task',
-      width: 240,
+      // 详情已搬到抽屉，列表只留概要，给任务描述更多宽度
+      width: 520,
       render: (task: string) =>
         task ? (
           // 换行显示，最多 5 行，超出用省略号
@@ -263,62 +274,8 @@ export default function Agents() {
         ),
     },
     {
-      title: '工作流',
-      dataIndex: 'workflow',
-      width: 88,
-      render: (w: unknown[]) => `${w?.length ?? 0} 步`,
-    },
-    {
-      title: '工具',
-      dataIndex: 'tools',
-      width: 240,
-      render: (tools: string[]) =>
-        tools.length ? (
-          // 每个工具独占一格、不换行；多列铺开
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fill, minmax(96px, 1fr))',
-              gap: '4px 8px',
-            }}
-          >
-            {tools.map((t) => (
-              <Tag
-                key={t}
-                title={t}
-                style={{
-                  margin: 0,
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                {t}
-              </Tag>
-            ))}
-          </div>
-        ) : (
-          <Text type="secondary">无</Text>
-        ),
-    },
-    {
-      title: '输出格式',
-      dataIndex: 'output_format',
-      width: 90,
-      render: (f: AgentConfig['output_format']) => {
-        const full = f?.type ?? 'text'
-        const short =
-          full === 'json_schema' ? 'JSON' : full === 'markdown_table' ? 'MD' : '文本'
-        return (
-          <Tooltip title={full}>
-            <Tag style={{ margin: 0 }}>{short}</Tag>
-          </Tooltip>
-        )
-      },
-    },
-    {
       title: '操作',
-      width: 104,
+      width: 120,
       // 固定在右侧：表格横向滚动时操作按钮始终可见
       fixed: 'right',
       render: (_, row) => (
@@ -370,8 +327,103 @@ export default function Agents() {
         columns={columns}
         dataSource={agents ?? []}
         pagination={false}
-        scroll={{ x: 952 }}
+        scroll={{ x: 880 }}
       />
+
+      {/* 智能体详情：点击名称打开，只读展示；右上角一键转编辑 */}
+      <Drawer
+        title={detailAgent?.name ?? '智能体详情'}
+        width={720}
+        open={!!detailAgent}
+        onClose={() => setDetailAgent(null)}
+        extra={
+          detailAgent ? (
+            <Button
+              type="primary"
+              onClick={() => {
+                const target = detailAgent
+                setDetailAgent(null)
+                openEditor(target)
+              }}
+            >
+              编辑
+            </Button>
+          ) : null
+        }
+      >
+        {detailAgent && (
+          <Space direction="vertical" size={16} style={{ width: '100%' }}>
+            <Descriptions
+              size="small"
+              bordered
+              column={2}
+              labelStyle={{ width: 96, whiteSpace: 'nowrap' }}
+            >
+              <Descriptions.Item label="状态">
+                <Space size={4}>
+                  <Tag color={detailAgent.builtin ? 'blue' : 'default'}>
+                    {detailAgent.builtin ? '内置' : '自定义'}
+                  </Tag>
+                  <Tag color={detailAgent.enabled ? 'green' : 'default'}>
+                    {detailAgent.enabled ? '启用' : '停用'}
+                  </Tag>
+                </Space>
+              </Descriptions.Item>
+              <Descriptions.Item label="输出格式">
+                {detailAgent.output_format?.type ?? 'text'}
+              </Descriptions.Item>
+              <Descriptions.Item label="角色定位" span={2}>
+                {detailAgent.role || <Text type="secondary">未填写</Text>}
+              </Descriptions.Item>
+              <Descriptions.Item label="任务描述" span={2}>
+                <div style={{ whiteSpace: 'pre-wrap' }}>
+                  {detailAgent.task || <Text type="secondary">未填写</Text>}
+                </div>
+              </Descriptions.Item>
+            </Descriptions>
+
+            <Card size="small" title={`工作流（${detailAgent.workflow?.length ?? 0} 步）`}>
+              {(detailAgent.workflow?.length ?? 0) > 0 ? (
+                <Space direction="vertical" size={12} style={{ width: '100%' }}>
+                  {detailAgent.workflow.map((s, i) => (
+                    <div key={`${s.name}-${i}`}>
+                      <Text strong>
+                        {i + 1}. {s.name}
+                      </Text>
+                      <div
+                        style={{
+                          marginTop: 4,
+                          color: 'rgba(0, 0, 0, 0.65)',
+                          whiteSpace: 'pre-wrap',
+                          lineHeight: 1.6,
+                        }}
+                      >
+                        {s.instruction || '未填写指令'}
+                      </div>
+                    </div>
+                  ))}
+                </Space>
+              ) : (
+                <Text type="secondary">未配置工作流</Text>
+              )}
+            </Card>
+
+            <Card size="small" title={`工具（${detailAgent.tools?.length ?? 0}）`}>
+              {detailAgent.tools?.length ? (
+                <Space size={[6, 8]} wrap>
+                  {detailAgent.tools.map((t) => (
+                    <Tag key={t} style={{ margin: 0 }}>
+                      {t}
+                    </Tag>
+                  ))}
+                </Space>
+              ) : (
+                <Text type="secondary">未配置工具</Text>
+              )}
+            </Card>
+          </Space>
+        )}
+      </Drawer>
 
       <Drawer
         title={historyAgent ? `版本历史：${historyAgent.name}` : '版本历史'}
