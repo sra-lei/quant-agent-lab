@@ -19,7 +19,7 @@ import {
   Typography,
   message,
 } from 'antd'
-import { DeleteOutlined, FileTextOutlined, HistoryOutlined, PlusOutlined, PlayCircleOutlined } from '@ant-design/icons'
+import { DeleteOutlined, FileTextOutlined, HistoryOutlined, InfoCircleOutlined, PlusOutlined, PlayCircleOutlined } from '@ant-design/icons'
 import { Link } from 'react-router-dom'
 import type { ColumnsType } from 'antd/es/table'
 import {
@@ -201,9 +201,20 @@ export default function Agents() {
 
   const columns: ColumnsType<AgentConfig> = [
     {
-      title: '智能体',
+      title: (
+        // 说明放进表头 tooltip，不再单独占一行横幅
+        <Space size={4}>
+          智能体
+          <Tooltip
+            placement="top"
+            title="内置智能体可以编辑角色、工作流、工具与输出格式，但不可删除；自定义智能体可自由增删。"
+          >
+            <InfoCircleOutlined style={{ color: 'rgba(0, 0, 0, 0.35)', cursor: 'help' }} />
+          </Tooltip>
+        </Space>
+      ),
       dataIndex: 'name',
-      width: 240,
+      width: 190,
       render: (name: string, row) => (
         <div>
           <Space size={6} wrap>
@@ -230,7 +241,7 @@ export default function Agents() {
     {
       title: '任务描述',
       dataIndex: 'task',
-      width: 320,
+      width: 240,
       render: (task: string) =>
         task ? (
           // 换行显示，最多 5 行，超出用省略号
@@ -254,7 +265,7 @@ export default function Agents() {
     {
       title: '工作流',
       dataIndex: 'workflow',
-      width: 80,
+      width: 88,
       render: (w: unknown[]) => `${w?.length ?? 0} 步`,
     },
     {
@@ -293,12 +304,21 @@ export default function Agents() {
     {
       title: '输出格式',
       dataIndex: 'output_format',
-      width: 130,
-      render: (f: AgentConfig['output_format']) => <Tag>{f?.type ?? 'text'}</Tag>,
+      width: 90,
+      render: (f: AgentConfig['output_format']) => {
+        const full = f?.type ?? 'text'
+        const short =
+          full === 'json_schema' ? 'JSON' : full === 'markdown_table' ? 'MD' : '文本'
+        return (
+          <Tooltip title={full}>
+            <Tag style={{ margin: 0 }}>{short}</Tag>
+          </Tooltip>
+        )
+      },
     },
     {
       title: '操作',
-      width: 120,
+      width: 104,
       // 固定在右侧：表格横向滚动时操作按钮始终可见
       fixed: 'right',
       render: (_, row) => (
@@ -344,20 +364,13 @@ export default function Agents() {
         </Button>
       }
     >
-      <Alert
-        type="info"
-        showIcon
-        style={{ marginBottom: 16 }}
-        message="内置智能体可以编辑角色、工作流、工具与输出格式，但不可删除；自定义智能体可自由增删。"
-      />
-
       <Table<AgentConfig>
         rowKey="agent_id"
         loading={isLoading}
         columns={columns}
         dataSource={agents ?? []}
         pagination={false}
-        scroll={{ x: 1160 }}
+        scroll={{ x: 952 }}
       />
 
       <Drawer
