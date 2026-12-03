@@ -8,6 +8,7 @@ import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import AppLayout from './components/AppLayout'
 import Dashboard from './pages/Dashboard'
 import Signals from './pages/Signals'
+import ErMai from './pages/ErMai'
 import Strategies from './pages/Strategies'
 import Runs from './pages/Runs'
 import Reviews from './pages/Reviews'
@@ -28,6 +29,7 @@ createRoot(document.getElementById('root')!).render(
             <Route path="/" element={<AppLayout />}>
               <Route index element={<Dashboard />} />
               <Route path="signals" element={<Signals />} />
+              <Route path="ermai" element={<ErMai />} />
               <Route path="strategies" element={<Strategies />} />
               <Route path="agents" element={<Agents />} />
               <Route path="reports" element={<Reports />} />

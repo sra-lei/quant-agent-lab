@@ -17,6 +17,8 @@ export const post = <T,>(path: string, body: unknown) =>
   request<T>(path, { method: 'POST', body: JSON.stringify(body) })
 export const put = <T,>(path: string, body: unknown) =>
   request<T>(path, { method: 'PUT', body: JSON.stringify(body) })
+export const patch = <T,>(path: string, body: unknown) =>
+  request<T>(path, { method: 'PATCH', body: JSON.stringify(body) })
 export const del = <T,>(path: string) => request<T>(path, { method: 'DELETE' })
 
 // ---------------------------------------------------------------- types
@@ -295,6 +297,129 @@ export interface AgentVersionDiff {
   changes: Array<{ field: string; label: string; before: unknown; after: unknown }>
 }
 
+// ---------------------------------------------------------------- er mai
+export type ErMaiTier = 'hot' | 'warm' | 'normal'
+export type ErMaiWatchStatus = 'watch' | 'held' | 'closed' | 'dropped'
+
+export interface ErMaiDateItem {
+  trade_date: string
+  count: number
+  top_strength: number | null
+  status: string
+  pools: Record<string, number | null> | null
+}
+
+export interface ErMaiWatch {
+  id: number
+  status: ErMaiWatchStatus
+  entry_date: string | null
+  entry_price: number | null
+  stop_loss: number | null
+  target_price: number | null
+  position_pct: number | null
+  note: string
+  updated_at: string | null
+}
+
+export interface ErMaiSignal {
+  trade_date: string
+  code: string
+  name: string
+  close: number | null
+  strength: number | null
+  tier: ErMaiTier
+  pct_3d: number | null
+  amplitude: number | null
+  ma5: number | null
+  ma20: number | null
+  main_tag: string
+  signal_source: string
+  signal_date: string | null
+  vol_shrink: number | null
+  vol_expand: number | null
+  watch: ErMaiWatch | null
+}
+
+export interface ErMaiSignalsResp {
+  trade_date: string | null
+  count: number
+  tags: string[]
+  items: ErMaiSignal[]
+}
+
+export interface ErMaiWatchRow {
+  id: number
+  trade_date: string
+  code: string
+  name: string
+  status: ErMaiWatchStatus
+  entry_date: string | null
+  entry_price: number | null
+  stop_loss: number | null
+  target_price: number | null
+  position_pct: number | null
+  note: string
+  updated_at: string | null
+  last_price: number | null
+  pnl_pct: number | null
+  to_stop_pct: number | null
+  stop_hit: boolean
+}
+
+export interface ErMaiReviewGroup {
+  samples: number
+  win_rate: number
+  avg_return: number
+  avg_excess: number
+  tier?: string
+  tag?: string
+}
+
+export interface ErMaiReviewDay {
+  trade_date: string
+  count: number
+  win_rate: number
+  avg_return: number
+  avg_excess: number
+  market_median: number
+  end_date: string
+}
+
+export interface ErMaiReview {
+  horizon: number
+  samples: number
+  days: number
+  win_rate: number | null
+  avg_return: number | null
+  avg_excess: number | null
+  win_rate_sample: number | null
+  avg_return_sample: number | null
+  by_date: ErMaiReviewDay[]
+  by_tier: ErMaiReviewGroup[]
+  by_tag: ErMaiReviewGroup[]
+  note: string
+}
+
+export interface ErMaiHealth {
+  signal_db: string
+  latest_trade_date: string | null
+  latest_count: number
+  latest_factor_date?: string
+  latest_factor_nonnull?: number
+  factor_baseline?: number
+  factor_series: Array<{ date: string; nonnull: number }>
+  warnings: string[]
+}
+
+export interface ErMaiStopSuggest {
+  fractal_low: number | null
+  stop_loss: number | null
+  source: string
+  code?: string
+  trade_date?: string
+  signal_date?: string
+}
+
 export const api = {
   health: () => get<Health>('/health'),
   signals: () => get<Signal[]>('/signals'),
@@ -331,4 +456,42 @@ export const api = {
   deleteReport: (id: string) => del<{ deleted: string }>(`/reports/${id}`),
 
   dashboard: () => get<DashboardPayload>('/dashboard'),
+
+  // ---- 日线二买
+  erMaiDates: (limit = 30) => get<ErMaiDateItem[]>(`/er-mai/dates?limit=${limit}`),
+  erMaiSignals: (params: { date?: string; tag?: string; minStrength?: number } = {}) => {
+    const q = new URLSearchParams()
+    if (params.date) q.set('date', params.date)
+    if (params.tag) q.set('tag', params.tag)
+    if (params.minStrength != null) q.set('min_strength', String(params.minStrength))
+    const s = q.toString()
+    return get<ErMaiSignalsResp>(`/er-mai/signals${s ? `?${s}` : ''}`)
+  },
+  erMaiStopSuggest: (code: string, date: string) =>
+    get<ErMaiStopSuggest>(`/er-mai/stop-suggest?code=${code}&date=${date}`),
+  erMaiWatch: (status?: string) =>
+    get<ErMaiWatchRow[]>(`/er-mai/watch${status ? `?status=${status}` : ''}`),
+  erMaiCreateWatch: (body: {
+    trade_date: string
+    stock_code: string
+    status?: string
+    entry_date?: string | null
+    entry_price?: number | null
+    stop_loss?: number | null
+    target_price?: number | null
+    position_pct?: number | null
+    note?: string
+  }) => post<ErMaiWatch>('/er-mai/watch', body),
+  erMaiUpdateWatch: (id: number, body: Record<string, unknown>) =>
+    patch<ErMaiWatch>(`/er-mai/watch/${id}`, body),
+  erMaiDeleteWatch: (id: number) => del<{ deleted: number }>(`/er-mai/watch/${id}`),
+  erMaiReview: (params: { from?: string; to?: string; horizon?: number } = {}) => {
+    const q = new URLSearchParams()
+    if (params.from) q.set('from', params.from)
+    if (params.to) q.set('to', params.to)
+    if (params.horizon) q.set('horizon', String(params.horizon))
+    const s = q.toString()
+    return get<ErMaiReview>(`/er-mai/review${s ? `?${s}` : ''}`)
+  },
+  erMaiHealth: () => get<ErMaiHealth>('/er-mai/health'),
 }

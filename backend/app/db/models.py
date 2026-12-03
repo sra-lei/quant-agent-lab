@@ -173,3 +173,54 @@ class AgentConfigVersion(Base):
     payload: Mapped[dict] = mapped_column(JSON, default=dict)
     note: Mapped[str] = mapped_column(String(200), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+
+
+class ErMaiWatch(Base):
+    """日线二买信号的人工跟踪记录。
+
+    源信号在 ~/zvt-home/trade_signals.db（只读，由 daily_er_mai.py 写入）。
+    这里只存"我对这条信号做了什么"，不复制源数据，避免双写不一致。
+    """
+
+    __tablename__ = "er_mai_watch"
+    __table_args__ = (UniqueConstraint("trade_date", "stock_code", name="uq_er_mai_watch"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    trade_date: Mapped[str] = mapped_column(String(10), index=True)
+    stock_code: Mapped[str] = mapped_column(String(10), index=True)
+    stock_name: Mapped[str] = mapped_column(String(40), default="")
+    #: watch 观察 / held 已买 / closed 已卖 / dropped 放弃
+    status: Mapped[str] = mapped_column(String(12), default="watch", index=True)
+    entry_date: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    entry_price: Mapped[float | None] = mapped_column(Float, nullable=True)
+    #: 创建时若未指定，由分型低点 × 0.98 自动生成；用户可覆盖
+    stop_loss: Mapped[float | None] = mapped_column(Float, nullable=True)
+    target_price: Mapped[float | None] = mapped_column(Float, nullable=True)
+    position_pct: Mapped[float | None] = mapped_column(Float, nullable=True)
+    note: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now, onupdate=_now)
+
+
+class ErMaiDaily(Base):
+    """每个交易日的策略运行快照，用于数据健康监控。
+
+    factor_nonnull 是核心健康指标：因子层退化时池 A 会凭空变少，
+    但界面看起来只是"今天没机会"。有这条曲线才能提前发现异常。
+    """
+
+    __tablename__ = "er_mai_daily"
+
+    trade_date: Mapped[str] = mapped_column(String(10), primary_key=True)
+    pool_a: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    pool_b: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    pool_b2: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    pool_c: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    pool_d: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    pool_e: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    factor_nonnull: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    market_state: Mapped[str] = mapped_column(String(16), default="")
+    #: ok / NO_SIGNAL / COMPUTE_FAIL / DB_WRITE_FAIL / FEISHU_FAIL
+    status: Mapped[str] = mapped_column(String(32), default="ok")
+    doc_url: Mapped[str] = mapped_column(String(300), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
