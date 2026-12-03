@@ -22,7 +22,7 @@ import {
   message,
 } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
-import { api, type ErMaiSignal, type ErMaiWatchRow } from '../api/client'
+import { api, type ErMaiSignal, type ErMaiSnapshot, type ErMaiWatchRow } from '../api/client'
 
 const STATUS_META: Record<string, { label: string; color: string }> = {
   watch: { label: '观察', color: 'blue' },
@@ -41,6 +41,20 @@ const STATUS_OPTIONS = Object.entries(STATUS_META).map(([value, m]) => ({
   value,
   label: m.label,
 }))
+
+//: 池子漏斗顺序（B2 只在开启量能确认时出现）
+const POOL_ORDER = ['A', 'B', 'B2', 'C', 'D', 'E']
+const POOL_LABEL: Record<string, string> = {
+  A: '池A 结构初选',
+  B: '池B 涨幅过滤',
+  B2: '池B2 量能',
+  C: '池C 均线',
+  D: '池D 振幅+MACD',
+  E: '池E 最终',
+}
+
+const runStatusColor = (s: string) =>
+  s === 'ok' ? 'green' : s === 'NO_SIGNAL' ? 'default' : 'red'
 
 const num = (v: number | null | undefined, digits = 2) =>
   v == null ? '—' : v.toFixed(digits)
@@ -600,6 +614,26 @@ export default function ErMai() {
   const health = healthQ.data
   const maxFactor = Math.max(1, ...(health?.factor_series ?? []).map((s) => s.nonnull))
 
+  const snapshotColumns: ColumnsType<ErMaiSnapshot> = [
+    { title: '交易日', dataIndex: 'trade_date', width: 110 },
+    {
+      title: '状态',
+      dataIndex: 'status',
+      width: 130,
+      render: (v: string) => <Tag color={runStatusColor(v)}>{v}</Tag>,
+    },
+    ...POOL_ORDER.map((k) => ({
+      title: k,
+      key: k,
+      width: 64,
+      render: (_: unknown, r: ErMaiSnapshot) => {
+        const v = r.pools?.[k]
+        return v == null ? '—' : v
+      },
+    })),
+    { title: '生成时间', dataIndex: 'generated_at', width: 170 },
+  ]
+
   const healthTab = (
     <Space direction="vertical" style={{ width: '100%' }} size={12}>
       <Card size="small" title="数据健康">
@@ -655,6 +689,51 @@ export default function ErMai() {
           </>
         ) : null}
       </Card>
+
+      {health?.latest_snapshot && (
+        <Card
+          size="small"
+          title={`当日运行漏斗 · ${health.latest_snapshot.trade_date}`}
+          extra={
+            <Tag color={runStatusColor(health.latest_snapshot.status)}>
+              {health.latest_snapshot.status}
+            </Tag>
+          }
+        >
+          <Space size={10} wrap>
+            {POOL_ORDER.filter((k) => health.latest_snapshot?.pools?.[k] != null).map(
+              (k, i, arr) => (
+                <span key={k} style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
+                  <span>
+                    <div style={{ fontSize: 12, color: '#999' }}>{POOL_LABEL[k]}</div>
+                    <div style={{ fontSize: 22, fontWeight: 600 }}>
+                      {health.latest_snapshot!.pools[k]}
+                    </div>
+                  </span>
+                  {i < arr.length - 1 && <span style={{ color: '#ccc', fontSize: 18 }}>→</span>}
+                </span>
+              ),
+            )}
+          </Space>
+          <Typography.Paragraph type="secondary" style={{ marginTop: 12, marginBottom: 0 }}>
+            生成于 {health.latest_snapshot.generated_at}。状态不是 ok 的运行，结果不能当作
+            「今日无信号」；池A 突然塌陷时优先怀疑因子层。
+          </Typography.Paragraph>
+        </Card>
+      )}
+
+      {health && (health.snapshots ?? []).length > 1 && (
+        <Card size="small" title="近 20 次运行 · 池子变化">
+          <Table
+            size="small"
+            rowKey="trade_date"
+            dataSource={health.snapshots}
+            columns={snapshotColumns}
+            pagination={{ pageSize: 10, showSizeChanger: false }}
+            scroll={{ x: 760 }}
+          />
+        </Card>
+      )}
 
       {health && health.factor_series.length > 0 && (
         <Card size="small" title="近 45 天非空分型数">

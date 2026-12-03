@@ -84,6 +84,14 @@ def list_dates(limit: int = Query(30, ge=1, le=200)) -> list[dict[str, Any]]:
         rows = db.query(ErMaiDaily).filter(ErMaiDaily.trade_date.in_(dates)).all()
         meta = {r.trade_date: r for r in rows}
     for it in items:
+        # 优先读策略写的快照（每天一个 JSON）；没有才退回 er_mai_daily 表
+        snap = er_mai.read_snapshot(it["trade_date"])
+        if snap:
+            it["status"] = snap.get("status") or ""
+            it["pools"] = snap.get("pools") or None
+            it["generated_at"] = snap.get("generated_at")
+            it["source"] = "snapshot"
+            continue
         m = meta.get(it["trade_date"])
         it["status"] = m.status if m else ""
         it["pools"] = (
@@ -92,6 +100,8 @@ def list_dates(limit: int = Query(30, ge=1, le=200)) -> list[dict[str, Any]]:
             if m
             else None
         )
+        it["generated_at"] = None
+        it["source"] = "table" if m else ""
     return items
 
 

@@ -19,6 +19,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import sqlite3
 import statistics
@@ -31,6 +32,8 @@ SIGNAL_DB = ZVT_HOME / "trade_signals.db"
 META_DB = ZVT_HOME / "data" / "em" / "em_stock_meta.db"
 KDATA_DB = ZVT_HOME / "data" / "em" / "em_stock_1d_hfq_kdata.db"
 ZEN_DB = ZVT_HOME / "data" / "zvt" / "zvt_stock_1d_zen_factor.db"
+#: 策略每天写出的运行快照（JSON，一天一个文件）
+SNAPSHOT_DIR = ZVT_HOME / "logs" / "daily"
 
 #: 策略写入的信号类型标签。历史上出现过 '底分型'，一并接受。
 SIGNAL_TYPES = ("日线二买", "底分型")
@@ -130,6 +133,34 @@ def trading_days(from_date: str | None = None, limit: int = 60) -> list[str]:
 
 
 # ------------------------------------------------------------------ 交易日列表
+def read_snapshot(trade_date: str) -> dict[str, Any] | None:
+    """读取策略当天写出的运行快照（池 A→E、运行状态、文档链接）。
+
+    快照是 `daily_er_mai.py` 写的 JSON 文件，不跨库写入——策略脚本不该去碰
+    应用进程的 sqlite。缺失或损坏一律返回 None，由调用方决定是否退回旧表。
+    """
+    path = SNAPSHOT_DIR / ("%s.json" % trade_date)
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def read_snapshots(limit: int = 30) -> list[dict[str, Any]]:
+    """最近的运行快照，按日期倒序（用于健康页看池子衰减）。"""
+    if not SNAPSHOT_DIR.is_dir():
+        return []
+    files = sorted(SNAPSHOT_DIR.glob("*.json"), reverse=True)[:limit]
+    out = []
+    for p in files:
+        snap = read_snapshot(p.stem)
+        if snap:
+            out.append(snap)
+    return out
+
+
 def list_dates(limit: int = 30) -> list[dict[str, Any]]:
     """有信号的交易日 + 当日条数。"""
     conn = _connect(SIGNAL_DB)
@@ -523,6 +554,12 @@ def health() -> dict[str, Any]:
             out["warnings"].append("近 45 天没有非空分型数据，因子层可能已失效")
     except (SourceUnavailable, sqlite3.Error) as exc:
         out["warnings"].append(f"因子库不可读: {exc}")
+
+    # 策略自己写的运行快照：池 A→E 与当次运行状态
+    out["snapshots"] = read_snapshots(20)
+    out["latest_snapshot"] = (
+        read_snapshot(out["latest_trade_date"]) if out.get("latest_trade_date") else None
+    )
 
     _HEALTH_CACHE["at"] = now
     _HEALTH_CACHE["data"] = out

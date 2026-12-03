@@ -400,6 +400,15 @@ export interface ErMaiReview {
   note: string
 }
 
+export interface ErMaiSnapshot {
+  trade_date: string
+  generated_at: string
+  status: string
+  status_raw?: string
+  pools: Record<string, number | null>
+  doc_url?: string
+}
+
 export interface ErMaiHealth {
   signal_db: string
   latest_trade_date: string | null
@@ -408,6 +417,8 @@ export interface ErMaiHealth {
   latest_factor_nonnull?: number
   factor_baseline?: number
   factor_series: Array<{ date: string; nonnull: number }>
+  snapshots?: ErMaiSnapshot[]
+  latest_snapshot?: ErMaiSnapshot | null
   warnings: string[]
 }
 
