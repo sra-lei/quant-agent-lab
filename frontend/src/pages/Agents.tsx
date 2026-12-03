@@ -201,31 +201,55 @@ export default function Agents() {
 
   const columns: ColumnsType<AgentConfig> = [
     {
-      title: '名称',
+      title: '智能体',
       dataIndex: 'name',
-      width: 200,
+      width: 240,
       render: (name: string, row) => (
-        <Space>
-          <strong>{name}</strong>
-          {row.builtin && <Tag color="blue">内置</Tag>}
-          {!row.enabled && <Tag>已停用</Tag>}
-        </Space>
+        <div>
+          <Space size={6} wrap>
+            <strong>{name}</strong>
+            {row.builtin && <Tag color="blue">内置</Tag>}
+            {!row.enabled && <Tag>已停用</Tag>}
+          </Space>
+          {/* 角色定位并入名称下方，小一号字、可换行 */}
+          <div
+            style={{
+              marginTop: 4,
+              fontSize: 12,
+              lineHeight: 1.5,
+              color: 'rgba(0, 0, 0, 0.45)',
+              whiteSpace: 'normal',
+              wordBreak: 'break-word',
+            }}
+          >
+            {row.role || '未填写角色定位'}
+          </div>
+        </div>
       ),
-    },
-    {
-      title: '角色定位',
-      dataIndex: 'role',
-      width: 180,
-      ellipsis: true,
-      render: (role: string) => role || <Text type="secondary">未填写</Text>,
     },
     {
       title: '任务描述',
       dataIndex: 'task',
-      width: 280,
-      ellipsis: true,
+      width: 320,
       render: (task: string) =>
-        task ? task : <Text type="secondary">未填写</Text>,
+        task ? (
+          // 换行显示，最多 5 行，超出用省略号
+          <div
+            style={{
+              display: '-webkit-box',
+              WebkitLineClamp: 5,
+              WebkitBoxOrient: 'vertical',
+              overflow: 'hidden',
+              whiteSpace: 'normal',
+              wordBreak: 'break-word',
+              lineHeight: 1.5,
+            }}
+          >
+            {task}
+          </div>
+        ) : (
+          <Text type="secondary">未填写</Text>
+        ),
     },
     {
       title: '工作流',
@@ -312,7 +336,7 @@ export default function Agents() {
         columns={columns}
         dataSource={agents ?? []}
         pagination={false}
-        scroll={{ x: 1320 }}
+        scroll={{ x: 1240 }}
       />
 
       <Drawer
