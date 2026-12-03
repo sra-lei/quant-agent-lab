@@ -64,6 +64,13 @@ export default function Agents() {
 
   const stepName = (index: number) => `第 ${index + 1} 步`
 
+  // 工具一律显示中文名，不把 report.write / llm.complete 这类 key 甩给用户
+  const toolLabel = (key: string) => meta?.tools.find((t) => t.key === key)?.label ?? key
+  const toolHint = (key: string) => {
+    const d = meta?.tools.find((t) => t.key === key)?.description
+    return d ? `${key} · ${d}` : key
+  }
+
   // 只有「占位式」步骤名才重排；内置 Agent 自己起的名字（如「取标的池」）保留
   const isGenericStepName = (name?: string) =>
     !name || /^第\s*\d+\s*步$/.test(name) || /^第[一二三四五六七八九十]+步$/.test(name)
@@ -412,9 +419,9 @@ export default function Agents() {
               {detailAgent.tools?.length ? (
                 <Space size={[6, 8]} wrap>
                   {detailAgent.tools.map((t) => (
-                    <Tag key={t} style={{ margin: 0 }}>
-                      {t}
-                    </Tag>
+                    <Tooltip key={t} title={toolHint(t)}>
+                      <Tag style={{ margin: 0 }}>{toolLabel(t)}</Tag>
+                    </Tooltip>
                   ))}
                 </Space>
               ) : (
@@ -642,8 +649,8 @@ export default function Agents() {
               placeholder="选择该智能体可以调用的工具"
               options={(meta?.tools ?? []).map((t) => ({
                 value: t.key,
-                label: `${t.label}（${t.key}）`,
-                title: t.description,
+                label: t.label,
+                title: `${t.key}${t.description ? ' · ' + t.description : ''}`,
               }))}
             />
           </Form.Item>
