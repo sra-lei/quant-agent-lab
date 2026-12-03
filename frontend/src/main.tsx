@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { ConfigProvider } from 'antd'
 import zhCN from 'antd/locale/zh_CN'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { BrowserRouter, Route, Routes } from 'react-router-dom'
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 
 import AppLayout from './components/AppLayout'
 import Dashboard from './pages/Dashboard'
@@ -34,11 +34,14 @@ createRoot(document.getElementById('root')!).render(
               <Route path="ermai" element={<ErMai />} />
               <Route path="strategies" element={<Strategies />} />
               <Route path="agents" element={<Agents />} />
-              <Route path="schedules" element={<Schedules />} />
+              <Route path="settings" element={<Navigate to="/settings/providers" replace />} />
+              <Route path="settings/providers" element={<Settings tab="providers" />} />
+              <Route path="settings/tools" element={<Settings tab="tools" />} />
+              <Route path="settings/schedules" element={<Schedules />} />
+              <Route path="schedules" element={<Navigate to="/settings/schedules" replace />} />
               <Route path="reports" element={<Reports />} />
               <Route path="runs" element={<Runs />} />
               <Route path="reviews" element={<Reviews />} />
-              <Route path="settings" element={<Settings />} />
             </Route>
           </Routes>
         </BrowserRouter>

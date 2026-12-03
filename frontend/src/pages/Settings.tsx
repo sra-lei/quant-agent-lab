@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Alert,
@@ -41,7 +42,8 @@ function HealthDot({ ok }: { ok: boolean | null }) {
   )
 }
 
-export default function Settings() {
+export default function Settings({ tab }: { tab?: 'providers' | 'tools' }) {
+  const navigate = useNavigate()
   const qc = useQueryClient()
   const [providerProbe, setProviderProbe] = useState<Record<string, boolean | null>>({})
   const [providerLatency, setProviderLatency] = useState<Record<string, number | null>>({})
@@ -321,7 +323,8 @@ export default function Settings() {
   return (
     <Card title="设置" bordered={false} styles={{ body: { paddingTop: 0 } }}>
       <Tabs
-        defaultActiveKey="providers"
+        activeKey={tab || 'providers'}
+        onChange={(key) => navigate(`/settings/${key}`)}
         items={[
           { key: 'providers', label: '数据源', children: providerTab },
           { key: 'tools', label: '工具', children: toolTab },

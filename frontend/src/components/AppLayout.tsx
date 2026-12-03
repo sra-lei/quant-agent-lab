@@ -1,6 +1,6 @@
+import { useEffect, useState } from 'react'
 import { Layout, Menu } from 'antd'
 import {
-  ClockCircleOutlined,
   DashboardOutlined,
   ExperimentOutlined,
   FileSearchOutlined,
@@ -21,15 +21,30 @@ const items = [
   { key: '/ermai', icon: <StockOutlined />, label: <Link to="/ermai">二买信号</Link> },
   { key: '/strategies', icon: <ExperimentOutlined />, label: <Link to="/strategies">策略</Link> },
   { key: '/agents', icon: <RobotOutlined />, label: <Link to="/agents">智能体</Link> },
-  { key: '/schedules', icon: <ClockCircleOutlined />, label: <Link to="/schedules">定时任务</Link> },
   { key: '/reports', icon: <FileTextOutlined />, label: <Link to="/reports">报告</Link> },
   { key: '/runs', icon: <ProfileOutlined />, label: <Link to="/runs">运行记录</Link> },
   { key: '/reviews', icon: <FileSearchOutlined />, label: <Link to="/reviews">复盘</Link> },
-  { key: '/settings', icon: <SettingOutlined />, label: <Link to="/settings">设置</Link> },
+  {
+    key: '/settings',
+    icon: <SettingOutlined />,
+    label: '设置',
+    children: [
+      { key: '/settings/providers', label: <Link to="/settings/providers">数据源</Link> },
+      { key: '/settings/tools', label: <Link to="/settings/tools">工具</Link> },
+      { key: '/settings/schedules', label: <Link to="/settings/schedules">定时任务</Link> },
+    ],
+  },
 ]
 
 export default function AppLayout() {
   const { pathname } = useLocation()
+  // 二级菜单需要显式管理展开状态：进设置相关页时自动展开「设置」
+  const [openKeys, setOpenKeys] = useState<string[]>(pathname.startsWith('/settings') ? ['/settings'] : [])
+  useEffect(() => {
+    if (pathname.startsWith('/settings')) {
+      setOpenKeys((prev) => (prev.includes('/settings') ? prev : [...prev, '/settings']))
+    }
+  }, [pathname])
 
   return (
     <Layout style={{ minHeight: '100vh' }}>
@@ -40,7 +55,14 @@ export default function AppLayout() {
             quant-agent-lab
           </div>
           <div style={{ flex: 1, overflowY: 'auto' }}>
-            <Menu theme="dark" mode="inline" selectedKeys={[pathname]} items={items} />
+            <Menu
+              theme="dark"
+              mode="inline"
+              selectedKeys={[pathname]}
+              openKeys={openKeys}
+              onOpenChange={(keys) => setOpenKeys(keys)}
+              items={items}
+            />
           </div>
           <div
             style={{
