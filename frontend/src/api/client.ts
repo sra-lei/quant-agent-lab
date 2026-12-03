@@ -482,6 +482,43 @@ export interface ToolTestAllResp {
   total_ms: number
 }
 
+// ------------------------------------------------------------------ 定时任务
+export interface ScheduleItem {
+  job_id: string
+  name: string
+  agent_id: string
+  agent_name: string
+  cron: string
+  enabled: boolean
+  input: Record<string, unknown>
+  last_run_at: string | null
+  last_status: 'never' | 'success' | 'failed' | 'busy' | 'running'
+  last_error: string | null
+  last_report_id: string | null
+  next_run_at: string | null
+  created_at: string | null
+}
+
+export interface SchedulePayload {
+  name?: string
+  agent_id: string
+  cron: string
+  enabled?: boolean
+  input?: Record<string, unknown>
+}
+
+export interface ScheduleRun {
+  id: number
+  trigger_type: string
+  status: string
+  started_at: string | null
+  finished_at: string | null
+  duration_ms: number | null
+  report_id: string | null
+  tokens: number
+  error: string | null
+}
+
 export const api = {
   health: () => get<Health>('/health'),
   signals: () => get<Signal[]>('/signals'),
@@ -570,4 +607,15 @@ export const api = {
     post<ToolTestResult>(`/settings/tools/${encodeURIComponent(key)}/test`, {}),
   settingsTestAll: (includeCostly = false) =>
     post<ToolTestAllResp>(`/settings/tools/test-all?include_costly=${includeCostly}`, {}),
+
+  // ---- 定时任务
+  schedules: () => get<ScheduleItem[]>('/schedules'),
+  createSchedule: (body: SchedulePayload) => post<ScheduleItem>('/schedules', body),
+  updateSchedule: (id: string, body: Partial<SchedulePayload>) =>
+    put<ScheduleItem>(`/schedules/${id}`, body),
+  deleteSchedule: (id: string) => del<{ deleted: string }>(`/schedules/${id}`),
+  runSchedule: (id: string) =>
+    post<{ accepted: string; message: string }>(`/schedules/${id}/run`, {}),
+  scheduleRuns: (id: string, limit = 20) =>
+    get<ScheduleRun[]>(`/schedules/${id}/runs?limit=${limit}`),
 }

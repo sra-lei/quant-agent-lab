@@ -14,6 +14,7 @@ import Runs from './pages/Runs'
 import Reviews from './pages/Reviews'
 import Agents from './pages/Agents'
 import Reports from './pages/Reports'
+import Schedules from './pages/Schedules'
 import Settings from './pages/Settings'
 import './styles.css'
 
@@ -33,6 +34,7 @@ createRoot(document.getElementById('root')!).render(
               <Route path="ermai" element={<ErMai />} />
               <Route path="strategies" element={<Strategies />} />
               <Route path="agents" element={<Agents />} />
+              <Route path="schedules" element={<Schedules />} />
               <Route path="reports" element={<Reports />} />
               <Route path="runs" element={<Runs />} />
               <Route path="reviews" element={<Reviews />} />

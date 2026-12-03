@@ -224,3 +224,47 @@ class ErMaiDaily(Base):
     status: Mapped[str] = mapped_column(String(32), default="ok")
     doc_url: Mapped[str] = mapped_column(String(300), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+
+
+class ScheduledJob(Base):
+    """定时任务：到点自动跑某个智能体。
+
+    cron 用标准 5 段表达式（分 时 日 月 周），时区固定 Asia/Shanghai。
+    调度器本身不落库（APScheduler 用内存 store），启动时从本表重建。
+    """
+
+    __tablename__ = "scheduled_jobs"
+
+    job_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    name: Mapped[str] = mapped_column(String(120), default="")
+    agent_id: Mapped[str] = mapped_column(String(64), index=True)
+    cron: Mapped[str] = mapped_column(String(64))
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    #: 传给智能体的输入参数
+    input_payload: Mapped[dict] = mapped_column(JSON, default=dict)
+    last_run_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    #: never / success / failed / busy
+    last_status: Mapped[str] = mapped_column(String(16), default="never")
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    last_report_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now, onupdate=_now)
+
+
+class ScheduledJobRun(Base):
+    """定时任务执行历史。每次触发一条，running 先写、结束后更新。"""
+
+    __tablename__ = "scheduled_job_runs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    job_id: Mapped[str] = mapped_column(String(64), index=True)
+    #: schedule（定时触发）/ manual（手动点「立即执行」）
+    trigger_type: Mapped[str] = mapped_column(String(16), default="schedule")
+    #: running / success / failed / busy
+    status: Mapped[str] = mapped_column(String(16), default="running")
+    started_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    duration_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    report_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    tokens: Mapped[int] = mapped_column(Integer, default=0)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)

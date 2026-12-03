@@ -1,5 +1,6 @@
 import { Layout, Menu } from 'antd'
 import {
+  ClockCircleOutlined,
   DashboardOutlined,
   ExperimentOutlined,
   FileSearchOutlined,
@@ -20,6 +21,7 @@ const items = [
   { key: '/ermai', icon: <StockOutlined />, label: <Link to="/ermai">二买信号</Link> },
   { key: '/strategies', icon: <ExperimentOutlined />, label: <Link to="/strategies">策略</Link> },
   { key: '/agents', icon: <RobotOutlined />, label: <Link to="/agents">智能体</Link> },
+  { key: '/schedules', icon: <ClockCircleOutlined />, label: <Link to="/schedules">定时任务</Link> },
   { key: '/reports', icon: <FileTextOutlined />, label: <Link to="/reports">报告</Link> },
   { key: '/runs', icon: <ProfileOutlined />, label: <Link to="/runs">运行记录</Link> },
   { key: '/reviews', icon: <FileSearchOutlined />, label: <Link to="/reviews">复盘</Link> },

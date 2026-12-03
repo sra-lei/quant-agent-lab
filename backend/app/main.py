@@ -16,12 +16,14 @@ from app.api.agent_configs import router as agent_configs_router
 from app.api.dashboard import router as dashboard_router
 from app.api.er_mai import router as er_mai_router
 from app.api.reports import router as reports_router
+from app.api.schedules import router as schedules_router
 from app.api.settings import router as settings_router
 from app.api.routes import router
 from app.config import settings
 from app.core.logging import get_logger
 from app.db.seed import seed_builtin_agents
 from app.db.session import init_db, session_scope
+from app.scheduler import shutdown_scheduler, start_scheduler
 
 log = get_logger(__name__)
 
@@ -35,13 +37,17 @@ async def lifespan(_: FastAPI):
     with session_scope() as db:
         seed_builtin_agents(db)
         ensure_versions(db)
+    start_scheduler()
     log.info(
         "quant-agent-lab started orchestrator=%s provider=%s frontend=%s",
         settings.orchestrator,
         settings.data_provider,
         FRONTEND_DIST or "api-only",
     )
-    yield
+    try:
+        yield
+    finally:
+        shutdown_scheduler()
 
 
 app = FastAPI(
@@ -62,6 +68,7 @@ app.add_middleware(
 app.include_router(router)
 app.include_router(agent_configs_router)
 app.include_router(reports_router)
+app.include_router(schedules_router)
 app.include_router(dashboard_router)
 app.include_router(er_mai_router)
 app.include_router(settings_router)
