@@ -1,4 +1,4 @@
-import { Layout, Menu, Typography } from 'antd'
+import { Layout, Menu } from 'antd'
 import {
   DashboardOutlined,
   ExperimentOutlined,
@@ -11,7 +11,7 @@ import {
 } from '@ant-design/icons'
 import { Link, Outlet, useLocation } from 'react-router-dom'
 
-const { Header, Sider, Content, Footer } = Layout
+const { Sider, Content, Footer } = Layout
 
 const items = [
   { key: '/', icon: <DashboardOutlined />, label: <Link to="/">总览</Link> },
@@ -30,17 +30,30 @@ export default function AppLayout() {
   return (
     <Layout style={{ minHeight: '100vh' }}>
       <Sider breakpoint="lg" collapsedWidth="0" theme="dark">
-        <div style={{ color: '#fff', padding: 16, fontWeight: 600 }}>
-          quant-agent-lab
+        {/* 导航占满视口高度，免责声明压到最底部，不再占用顶部横幅 */}
+        <div style={{ height: '100vh', display: 'flex', flexDirection: 'column' }}>
+          <div style={{ color: '#fff', padding: 16, fontWeight: 600 }}>
+            quant-agent-lab
+          </div>
+          <div style={{ flex: 1, overflowY: 'auto' }}>
+            <Menu theme="dark" mode="inline" selectedKeys={[pathname]} items={items} />
+          </div>
+          <div
+            style={{
+              padding: 16,
+              color: 'rgba(255, 255, 255, 0.45)',
+              fontSize: 12,
+              lineHeight: 1.6,
+              borderTop: '1px solid rgba(255, 255, 255, 0.08)',
+            }}
+          >
+            多智能体 A 股投研
+            <br />
+            研究用途，不构成投资建议
+          </div>
         </div>
-        <Menu theme="dark" mode="inline" selectedKeys={[pathname]} items={items} />
       </Sider>
       <Layout>
-        <Header style={{ background: '#fff', paddingInline: 24 }}>
-          <Typography.Text type="secondary">
-            多智能体 A 股投研 · 研究用途，不构成投资建议
-          </Typography.Text>
-        </Header>
         <Content style={{ margin: 24 }}>
           <Outlet />
         </Content>
