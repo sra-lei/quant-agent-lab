@@ -143,6 +143,16 @@ def list_signals(
     }
 
 
+@router.get("/signals/recent")
+def recent_signals(
+    days: int = Query(10, ge=1, le=60),
+    limit: int = Query(300, ge=1, le=2000),
+) -> dict[str, Any]:
+    """跨交易日的策略信号，供「信号 → 策略信号」页使用。"""
+    items = _guard(er_mai.recent_signals, days, limit)
+    return {"count": len(items), "items": items}
+
+
 @router.get("/signals/{code}")
 def signal_detail(code: str, date: str) -> dict[str, Any]:
     detail = _guard(er_mai.stock_detail, code, date)

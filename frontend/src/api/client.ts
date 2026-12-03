@@ -482,6 +482,23 @@ export interface ToolTestAllResp {
   total_ms: number
 }
 
+// ---------------------------------------------------------------- 策略信号
+export interface StrategySignal {
+  trade_date: string
+  code: string
+  name: string
+  close: number | null
+  strength: number | null
+  tier: 'hot' | 'warm' | 'normal'
+  pct_3d: number | null
+  amplitude: number | null
+  ma5: number | null
+  ma20: number | null
+  main_tag: string
+  signal_source: string
+  signal_date: string | null
+}
+
 // ------------------------------------------------------------------ 定时任务
 export interface ScheduleItem {
   job_id: string
@@ -529,6 +546,10 @@ export const api = {
   deleteStrategy: (id: number) => del<{ deleted: number }>(`/strategies/${id}`),
   createRun: (body: { goal: string; universe: string[]; capital: number; risk: string }) =>
     post<RunResult>('/runs', body),
+
+  // 策略信号（当前只有二买一个来源）
+  strategySignals: (days = 10, limit = 300) =>
+    get<{ count: number; items: StrategySignal[] }>(`/er-mai/signals/recent?days=${days}&limit=${limit}`),
 
   agentMeta: () => get<AgentMeta>('/agents/meta'),
   agents: () => get<AgentConfig[]>('/agents'),

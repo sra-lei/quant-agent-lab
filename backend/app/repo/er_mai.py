@@ -111,6 +111,11 @@ def _name_map(codes: list[str]) -> dict[str, str]:
         conn.close()
 
 
+def name_map(codes: list[str]) -> dict[str, str]:
+    """公开版股票名称查询：给非二买来源的信号补名称用。"""
+    return _name_map(codes)
+
+
 # ------------------------------------------------------------------ 交易日
 def trading_days(from_date: str | None = None, limit: int = 60) -> list[str]:
     """按升序返回最近若干交易日。"""
@@ -245,6 +250,18 @@ def list_signals(
             }
         )
     return out
+
+
+def recent_signals(days: int = 10, limit: int = 300) -> list[dict[str, Any]]:
+    """最近 N 个交易日的策略信号，按日期倒序 + 力度倒序。
+
+    逐日调用 ``list_signals``（表小、单日 ≤200 行），避免复制一套字段映射逻辑。
+    """
+    merged: list[dict[str, Any]] = []
+    for day in reversed(trading_days(limit=days)):  # trading_days 返回升序，这里倒着取
+        merged.extend(list_signals(trade_date=day))
+    merged.sort(key=lambda r: (r["trade_date"], r.get("strength") or 0), reverse=True)
+    return merged[:limit]
 
 
 # ------------------------------------------------------------------ 分型低点

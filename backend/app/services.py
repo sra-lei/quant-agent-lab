@@ -16,6 +16,7 @@ from app.db.models import AgentTrace, ConclusionRow, Run, SnapshotRow, ViewRow
 from app.db.session import session_scope
 from app.orchestrator.base import RunResult
 from app.orchestrator.registry import get_orchestrator
+from app.repo.er_mai import name_map
 
 log = get_logger(__name__)
 
@@ -118,7 +119,17 @@ def signals(limit: int = 50) -> list[dict[str, Any]]:
         rows = db.query(CR).order_by(CR.as_of.desc()).limit(limit).all()
         for row in rows:
             payload = row.payload or {}
-            for pick in payload.get("picks", []):
+            picks = payload.get("picks", [])
+            # 结论里的 name 经常空着或是代码本身（早期 mock 数据），用本地元数据补一次
+            codes = [p.get("code") for p in picks if p.get("code")]
+            try:
+                names = name_map(codes) if codes else {}
+            except Exception:  # noqa: BLE001 - 补名称失败不能影响列表
+                names = {}
+            for pick in picks:
+                raw_name = pick.get("name")
+                if not raw_name or raw_name == pick.get("code"):
+                    pick = {**pick, "name": names.get(pick.get("code"), raw_name or "")}
                 out.append(
                     {
                         "as_of": row.as_of,
