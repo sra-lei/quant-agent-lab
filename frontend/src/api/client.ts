@@ -755,6 +755,8 @@ export const api = {
   buyPosition: (id: string, body: TradePayload) => post<Holding>(`/positions/${id}/buy`, body),
   sellPosition: (id: string, body: TradePayload) => post<Holding>(`/positions/${id}/sell`, body),
   positionTrades: (id: string) => get<PositionTrade[]>(`/positions/${id}/trades`),
+  updateTrade: (id: string, tradeId: string, body: { fee?: number; note?: string }) =>
+    put<Holding>(`/positions/${id}/trades/${tradeId}`, body),
   deletePosition: (id: string) => del<{ deleted: string }>(`/positions/${id}`),
 
   // ---- 策略回测

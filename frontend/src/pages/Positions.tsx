@@ -39,10 +39,12 @@ export default function Positions() {
   const [tradeTarget, setTradeTarget] = useState<{ pos: Holding; side: 'buy' | 'sell' } | null>(null)
   const [editTarget, setEditTarget] = useState<Holding | null>(null)
   const [tradesOf, setTradesOf] = useState<Holding | null>(null)
+  const [editTrade, setEditTrade] = useState<{ posId: string; trade: PositionTrade } | null>(null)
 
   const [createForm] = Form.useForm()
   const [tradeForm] = Form.useForm()
   const [editForm] = Form.useForm()
+  const [tradeEditForm] = Form.useForm()
 
   const { data, isLoading } = useQuery({ queryKey: ['positions'], queryFn: () => api.positions('all') })
   const trades = useQuery({
@@ -86,6 +88,18 @@ export default function Positions() {
     },
   })
 
+  const updateTrade = useMutation({
+    mutationFn: (args: { posId: string; tradeId: string; body: { fee?: number; note?: string } }) =>
+      api.updateTrade(args.posId, args.tradeId, args.body),
+    onSuccess: () => {
+      refresh()
+      void qc.invalidateQueries({ queryKey: ['position-trades', tradesOf?.position_id] })
+      setEditTrade(null)
+      message.success('手续费已更新，持仓成本与盈亏已重算')
+    },
+    onError: (e: Error) => message.error(`更新失败：${e.message}`),
+  })
+
   const remove = useMutation({
     mutationFn: api.deletePosition,
     onSuccess: () => {
@@ -104,7 +118,7 @@ export default function Positions() {
       quantity: side === 'sell' ? pos.quantity : 100,
       price: pos.price ?? undefined,
       trade_date: dayjs(),
-      fee: 0,
+      fee: 5,
     })
   }
 
@@ -180,7 +194,7 @@ export default function Positions() {
     },
     {
       title: '操作',
-      width: 190,
+      width: 240,
       render: (_: unknown, r: Holding) => (
         <Space size={4}>
           <Button size="small" type="link" onClick={() => openTrade(r, 'sell')}>
@@ -191,6 +205,9 @@ export default function Positions() {
           </Button>
           <Button size="small" type="link" onClick={() => openEdit(r)}>
             编辑
+          </Button>
+          <Button size="small" type="link" onClick={() => setTradesOf(r)}>
+            流水
           </Button>
           <Popconfirm
             title="删除这条持仓（流水一并删除）？"
@@ -299,8 +316,18 @@ export default function Positions() {
         }
       >
         <Space size={12} style={{ width: '100%' }}>
-          <Form.Item name="quantity" label="数量（股）" rules={[{ required: true }]} style={{ flex: 1 }}>
-            <InputNumber min={1} max={tradeTarget.side === 'sell' ? tradeTarget.pos.quantity : undefined} style={{ width: '100%' }} />
+          <Form.Item
+            name="quantity"
+            label="数量（股，1 手 = 100 股）"
+            rules={[{ required: true }]}
+            style={{ flex: 1 }}
+          >
+            <InputNumber
+              min={tradeTarget.side === 'sell' ? 1 : 100}
+              max={tradeTarget.side === 'sell' ? tradeTarget.pos.quantity : undefined}
+              step={100}
+              style={{ width: '100%' }}
+            />
           </Form.Item>
           <Form.Item name="price" label="成交价" rules={[{ required: true }]} style={{ flex: 1 }}>
             <InputNumber min={0.01} step={0.01} style={{ width: '100%' }} />
@@ -405,7 +432,7 @@ export default function Positions() {
         <Form
           form={createForm}
           layout="vertical"
-          initialValues={{ quantity: 100, open_date: dayjs() }}
+          initialValues={{ quantity: 100, open_date: dayjs(), fee: 5 }}
           onFinish={(v) =>
             create.mutate({
               stock_code: String(v.stock_code).trim(),
@@ -434,8 +461,13 @@ export default function Positions() {
             </Form.Item>
           </Space>
           <Space size={12} style={{ width: '100%' }}>
-            <Form.Item name="quantity" label="数量（股）" rules={[{ required: true }]} style={{ flex: 1 }}>
-              <InputNumber min={1} style={{ width: '100%' }} />
+            <Form.Item
+              name="quantity"
+              label="数量（股，1 手 = 100 股）"
+              rules={[{ required: true }]}
+              style={{ flex: 1 }}
+            >
+              <InputNumber min={100} step={100} style={{ width: '100%' }} />
             </Form.Item>
             <Form.Item name="price" label="成本价" rules={[{ required: true }]} style={{ flex: 1 }}>
               <InputNumber min={0.01} step={0.01} style={{ width: '100%' }} />
@@ -497,6 +529,48 @@ export default function Positions() {
 
       {tradeModal}
 
+      <Modal
+        title="编辑流水"
+        open={Boolean(editTrade)}
+        onCancel={() => setEditTrade(null)}
+        onOk={() => tradeEditForm.submit()}
+        confirmLoading={updateTrade.isPending}
+        width={420}
+      >
+        <Alert
+          type="info"
+          showIcon
+          style={{ marginBottom: 12 }}
+          message="修改手续费后，系统会按全部流水重算均价与已实现盈亏。"
+        />
+        <Form
+          form={tradeEditForm}
+          layout="vertical"
+          onFinish={(v) =>
+            editTrade &&
+            updateTrade.mutate({
+              posId: editTrade.posId,
+              tradeId: editTrade.trade.trade_id,
+              body: { fee: v.fee ?? 0, note: v.note ?? '' },
+            })
+          }
+        >
+          <Form.Item label="方向 / 日期 / 价格 / 数量">
+            <Text type="secondary">
+              {editTrade
+                ? `${editTrade.trade.side === 'buy' ? '买入' : '卖出'} ${editTrade.trade.trade_date} · ${editTrade.trade.price} × ${editTrade.trade.quantity}`
+                : '—'}
+            </Text>
+          </Form.Item>
+          <Form.Item label="手续费" name="fee">
+            <InputNumber min={0} step={0.01} style={{ width: '100%' }} />
+          </Form.Item>
+          <Form.Item label="备注" name="note">
+            <Input />
+          </Form.Item>
+        </Form>
+      </Modal>
+
       <Drawer
         title={tradesOf ? `交易流水：${tradesOf.stock_name}` : '交易流水'}
         open={Boolean(tradesOf)}
@@ -522,6 +596,22 @@ export default function Positions() {
             { title: '数量', dataIndex: 'quantity', width: 70 },
             { title: '费用', dataIndex: 'fee', width: 60 },
             { title: '备注', dataIndex: 'note' },
+            {
+              title: '操作',
+              width: 60,
+              render: (_: unknown, t: PositionTrade) => (
+                <Button
+                  size="small"
+                  type="link"
+                  onClick={() => {
+                    setEditTrade({ posId: tradesOf!.position_id, trade: t })
+                    tradeEditForm.setFieldsValue({ fee: t.fee, note: t.note })
+                  }}
+                >
+                  编辑
+                </Button>
+              ),
+            },
           ]}
         />
         <div style={{ marginTop: 12 }}>

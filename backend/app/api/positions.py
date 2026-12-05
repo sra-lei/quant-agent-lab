@@ -43,6 +43,11 @@ class TradeIn(BaseModel):
     note: str = ""
 
 
+class TradeUpdateIn(BaseModel):
+    fee: float | None = None
+    note: str | None = None
+
+
 class UpdateIn(BaseModel):
     stop_loss: float | None = None
     target_price: float | None = None
@@ -128,7 +133,10 @@ def create_position(body: CreateIn) -> dict[str, Any]:
     with session_scope() as db:
         db.add(Position(
             position_id=pid, stock_code=code, stock_name=name, status="holding",
-            open_date=body.open_date, avg_cost=body.price, quantity=body.quantity,
+            open_date=body.open_date,
+            # 建仓也要把手续费摊进成本，否则和后续加仓口径不一致
+            avg_cost=round((body.price * body.quantity + body.fee) / body.quantity, 6),
+            quantity=body.quantity,
             initial_quantity=body.quantity, realized_pnl=0.0,
             stop_loss=body.stop_loss, target_price=body.target_price, note=body.note,
         ))
@@ -206,6 +214,61 @@ def sell_position(position_id: str, body: TradeIn) -> dict[str, Any]:
             fee=body.fee,
             note=body.note or ("清仓" if row.quantity == 0 else "部分卖出"),
         ))
+        return _serialize(row)
+
+
+def _recalc(db, row: Position) -> None:
+    """按全部流水重算持仓的均价、数量、已实现盈亏与状态。
+
+    流水是唯一事实来源：改过任意一笔的手续费后调用它，派生值自动归位，
+    不需要手工修补均价或盈亏。
+    """
+    trades = (
+        db.query(PositionTrade)
+        .filter(PositionTrade.position_id == row.position_id)
+        .order_by(PositionTrade.trade_date, PositionTrade.created_at)
+        .all()
+    )
+    qty, avg, realized, initial = 0, 0.0, 0.0, 0
+    last_sell_date: str | None = None
+    for t in trades:
+        if t.side == "buy":
+            new_qty = qty + t.quantity
+            avg = (avg * qty + t.price * t.quantity + (t.fee or 0.0)) / new_qty if new_qty else 0.0
+            qty = new_qty
+            initial += t.quantity
+        else:
+            realized += (t.price - avg) * t.quantity - (t.fee or 0.0)
+            qty -= t.quantity
+            last_sell_date = t.trade_date
+
+    row.avg_cost = round(avg, 6)
+    row.quantity = max(qty, 0)
+    row.initial_quantity = initial
+    row.realized_pnl = round(realized, 4)
+    if row.quantity == 0:
+        row.status = "closed"
+        row.close_date = last_sell_date
+    else:
+        row.status = "holding"
+        row.close_date = None
+
+
+@router.put("/{position_id}/trades/{trade_id}")
+def update_trade(position_id: str, trade_id: str, body: TradeUpdateIn) -> dict[str, Any]:
+    """修改某一笔流水的手续费/备注，并重算持仓。"""
+    with session_scope() as db:
+        row = _get(db, position_id)
+        t = db.get(PositionTrade, trade_id)
+        if t is None or t.position_id != position_id:
+            raise HTTPException(status_code=404, detail="流水不存在")
+        if body.fee is not None:
+            if body.fee < 0:
+                raise HTTPException(status_code=400, detail="手续费不能为负")
+            t.fee = body.fee
+        if body.note is not None:
+            t.note = body.note
+        _recalc(db, row)
         return _serialize(row)
 
 
