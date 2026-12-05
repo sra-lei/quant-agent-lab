@@ -90,32 +90,6 @@ def _panorama() -> dict[str, Any]:
     }
 
 
-def _capital_flow() -> dict[str, Any]:
-    return {
-        "status": "degraded",
-        "source": "mock（待接 akshare:board_fund_flow）",
-        "as_of": f"{AS_OF} 15:35",
-        "note": "板块资金流接口未接入，数据为示例",
-        "data": {
-            "net_inflow_top": [
-                {"board": "光伏设备", "net_inflow_yi": 38.4, "change_pct": 2.31, "leader": "亚玛顿"},
-                {"board": "银行", "net_inflow_yi": 21.7, "change_pct": 0.84, "leader": "招商银行"},
-                {"board": "食品饮料", "net_inflow_yi": 12.5, "change_pct": 0.41, "leader": "贵州茅台"},
-                {"board": "公用事业", "net_inflow_yi": 8.9, "change_pct": 0.62, "leader": "东方环宇"},
-                {"board": "家用电器", "net_inflow_yi": 6.3, "change_pct": 0.35, "leader": "日出东方"},
-            ],
-            "net_outflow_top": [
-                {"board": "半导体", "net_outflow_yi": 46.2, "change_pct": -2.14, "leader": "中芯国际"},
-                {"board": "电力设备", "net_outflow_yi": 31.8, "change_pct": -1.86, "leader": "宁德时代"},
-                {"board": "医药生物", "net_outflow_yi": 24.1, "change_pct": -1.42, "leader": "药明康德"},
-                {"board": "计算机", "net_outflow_yi": 19.6, "change_pct": -2.31, "leader": "科大讯飞"},
-                {"board": "有色金属", "net_outflow_yi": 14.2, "change_pct": -1.07, "leader": "北方稀土"},
-            ],
-            "note": "净额以主力资金计，不含散户小单",
-        },
-    }
-
-
 def _sentiment() -> dict[str, Any]:
     """情绪脉搏：连续 60 个交易日的情绪指数序列 + 当日极端标的。"""
     try:
@@ -392,7 +366,6 @@ def _portfolio() -> dict[str, Any]:
 def dashboard(date_: str | None = Query(default=None, alias="date")) -> dict[str, Any]:
     modules = {
         "panorama": _panorama(),
-        "capital_flow": _capital_flow(),
         "sentiment": _sentiment(),
         "opportunity": _opportunity(),
         "risks": _risks(),
@@ -407,5 +380,9 @@ def dashboard(date_: str | None = Query(default=None, alias="date")) -> dict[str
         "generated_at": datetime.now().isoformat(timespec="seconds"),
         "mock": len(degraded) == len(modules),
         "degraded_modules": degraded,
+        #: 暂时不展示的模块与原因（数据源缺失），前端不渲染
+        "pending_modules": [
+            {"key": "capital_flow", "label": "资金博弈图", "reason": "缺资金流数据源（东财 push2 不可达）"}
+        ],
         "modules": modules,
     }

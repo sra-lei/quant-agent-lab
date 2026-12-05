@@ -19,9 +19,7 @@ import type { ColumnsType } from 'antd/es/table'
 
 import {
   api,
-  type CapitalFlowData,
   type DashboardModule,
-  type FlowItem,
   type ModuleStatus,
   type OpportunityData,
   type PanoramaData,
@@ -156,75 +154,6 @@ function Panorama({ module }: { module: DashboardModule<PanoramaData> }) {
               </Text>
             </Col>
           </Row>
-        </Col>
-      </Row>
-    </ModuleCard>
-  )
-}
-
-// ------------------------------------------------------------------ 模块二
-function FlowList({
-  items,
-  inflow,
-}: {
-  items: FlowItem[]
-  inflow: boolean
-}) {
-  const max = Math.max(...items.map((i) => (inflow ? i.net_inflow_yi ?? 0 : i.net_outflow_yi ?? 0)), 1)
-  return (
-    <Space direction="vertical" size={8} style={{ width: '100%' }}>
-      {items.map((item) => {
-        const value = inflow ? item.net_inflow_yi ?? 0 : item.net_outflow_yi ?? 0
-        const color = inflow ? UP : DOWN
-        return (
-          <div key={item.board}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12 }}>
-              <span>
-                {item.board}
-                <Text type="secondary" style={{ marginLeft: 6, fontSize: 11 }}>
-                  {item.leader}
-                </Text>
-              </span>
-              <span style={{ color }}>
-                {inflow ? '+' : '-'}
-                {value.toFixed(1)} 亿
-              </span>
-            </div>
-            <div style={{ background: '#f5f5f5', height: 6, borderRadius: 3, marginTop: 4 }}>
-              <div
-                style={{
-                  width: `${Math.max(4, (value / max) * 100)}%`,
-                  background: color,
-                  height: 6,
-                  borderRadius: 3,
-                  opacity: 0.85,
-                }}
-              />
-            </div>
-          </div>
-        )
-      })}
-    </Space>
-  )
-}
-
-function CapitalFlow({ module }: { module: DashboardModule<CapitalFlowData> }) {
-  const d = module.data
-  if (!d) return null
-  return (
-    <ModuleCard index="02" title="资金博弈图" module={module}>
-      <Row gutter={16}>
-        <Col span={12}>
-          <Text style={{ color: UP, fontSize: 12 }}>净流入前五</Text>
-          <div style={{ marginTop: 8 }}>
-            <FlowList items={d.net_inflow_top} inflow />
-          </div>
-        </Col>
-        <Col span={12}>
-          <Text style={{ color: DOWN, fontSize: 12 }}>净流出前五</Text>
-          <div style={{ marginTop: 8 }}>
-            <FlowList items={d.net_outflow_top} inflow={false} />
-          </div>
         </Col>
       </Row>
     </ModuleCard>
@@ -649,13 +578,10 @@ export default function Dashboard() {
           <Portfolio module={m.portfolio} />
         </Col>
 
-        <Col xs={24} lg={12} xl={8}>
-          <CapitalFlow module={m.capital_flow} />
-        </Col>
-        <Col xs={24} lg={12} xl={8}>
+        <Col xs={24} lg={12}>
           <Sentiment module={m.sentiment} />
         </Col>
-        <Col xs={24} lg={24} xl={8}>
+        <Col xs={24} lg={12}>
           <Opportunity module={m.opportunity} />
         </Col>
 

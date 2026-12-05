@@ -269,9 +269,9 @@ export interface DashboardPayload {
   generated_at: string
   mock: boolean
   degraded_modules: string[]
+  pending_modules?: Array<{ key: string; label: string; reason: string }>
   modules: {
     panorama: DashboardModule<PanoramaData>
-    capital_flow: DashboardModule<CapitalFlowData>
     sentiment: DashboardModule<SentimentData>
     opportunity: DashboardModule<OpportunityData>
     risks: DashboardModule<{ items: RiskItem[] }>
