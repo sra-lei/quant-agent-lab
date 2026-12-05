@@ -23,9 +23,9 @@ import urllib.request
 from typing import Any
 
 from app.config import settings
+from app.core import cache
 
-CACHE_TTL = 60.0
-_cache: dict[str, tuple[float, Any]] = {}
+
 
 
 class FuyaoError(RuntimeError):
@@ -40,16 +40,26 @@ def configured() -> bool:
     return bool(settings.fuyao_api_key)
 
 
-def _get(path: str, params: dict[str, Any] | None = None, ttl: float = CACHE_TTL) -> Any:
+def _get(path: str, params: dict[str, Any] | None = None, kind: str = "daily",
+         refresh: bool = False) -> Any:
+    """带两级缓存的 GET。
+
+    `kind` 决定 TTL：static（24h）/ daily（盘中 60s，收盘锁定）/ intraday（盘中 30s）。
+    """
     if not configured():
         raise FuyaoError("未配置 FUYAO_API_KEY")
 
     params = {k: v for k, v in (params or {}).items() if v is not None}
     key = path + "?" + urllib.parse.urlencode(sorted(params.items()))
-    hit = _cache.get(key)
-    if hit and time.time() - hit[0] < ttl:
-        return hit[1]
 
+    def _fetch() -> Any:
+        return _request(path, params)
+
+    data, _meta = cache.memo("fuyao", key, _fetch, kind=kind, refresh=refresh)
+    return data
+
+
+def _request(path: str, params: dict[str, Any]) -> Any:
     url = settings.fuyao_base_url.rstrip("/") + path
     if params:
         url += "?" + urllib.parse.urlencode(params)
@@ -67,9 +77,7 @@ def _get(path: str, params: dict[str, Any] | None = None, ttl: float = CACHE_TTL
     if code != 0:
         raise FuyaoError(body.get("message") or f"业务错误 code={code}", code=code)
 
-    data = body.get("data")
-    _cache[key] = (time.time(), data)
-    return data
+    return body.get("data")
 
 
 # ------------------------------------------------------------------ 元信息
@@ -77,7 +85,7 @@ def health() -> dict[str, Any]:
     """最轻量的一次实调，用于设置页自检。"""
     t0 = time.time()
     try:
-        data = _get("/api/meta/tickers/search", {"q": "600519", "limit": 1})
+        data = _get("/api/meta/tickers/search", {"q": "600519", "limit": 1}, kind="static")
         items = (data or {}).get("item") or []
         return {"ok": True, "latency_ms": round((time.time() - t0) * 1000, 1),
                 "detail": f"标的检索正常（{items[0]['name'] if items else '空结果'}）"}
@@ -87,18 +95,18 @@ def health() -> dict[str, Any]:
 
 
 def search(q: str) -> list[dict[str, Any]]:
-    return (_get("/api/meta/tickers/search", {"q": q, "limit": 10}) or {}).get("item") or []
+    return (_get("/api/meta/tickers/search", {"q": q, "limit": 10}, kind="static") or {}).get("item") or []
 
 
 def trading_days(start: str, end: str) -> list[str]:
-    data = _get("/api/a-share/calendar/trading-days", {"start_date": start, "end_date": end}) or {}
+    data = _get("/api/a-share/calendar/trading-days", {"start_date": start, "end_date": end}, kind="static") or {}
     return [str(i["date"]) for i in data.get("item") or []]
 
 
 # ------------------------------------------------------------------ 行情
 def prices_snapshot() -> list[dict[str, Any]]:
     """全市场快照（约 5500 条），用于统计涨跌家数。"""
-    return (_get("/api/a-share/prices/snapshot", {}) or {}).get("item") or []
+    return (_get("/api/a-share/prices/snapshot", {}, kind="intraday") or {}).get("item") or []
 
 
 def snapshot_prices(codes: list[str]) -> dict[str, dict[str, Any]]:
@@ -131,14 +139,14 @@ def index_snapshot(thscodes: list[str]) -> list[dict[str, Any]]:
     if not thscodes:
         return []
     data = _get("/api/a-share-index/prices/snapshot",
-                {"thscodes": ",".join(thscodes)}, ttl=60) or {}
+                {"thscodes": ",".join(thscodes)}, kind="intraday") or {}
     return data.get("item") or []
 
 
 def prices_historical(thscode: str, start_ms: int, end_ms: int, adjust: str = "forward") -> list[dict[str, Any]]:
     data = _get("/api/a-share/prices/historical", {
         "thscode": thscode, "interval": "1d", "start": start_ms, "end": end_ms, "adjust": adjust,
-    }) or {}
+    }, kind="static") or {}
     return data.get("item") or []
 
 
@@ -161,36 +169,43 @@ def latest_trade_date_ms() -> int | None:
     return int(d.timestamp() * 1000)
 
 
-def limit_up_statistics(date_ms: int | None = None) -> dict[str, Any]:
+def limit_up_statistics(date_ms: int | None = None, refresh: bool = False) -> dict[str, Any]:
     """封板率、涨停数、炸板数、连板档位与晋级率。"""
-    return _get("/api/a-share/special-data/limit-up-statistics", {"date_ms": date_ms}, ttl=30) or {}
+    return _get("/api/a-share/special-data/limit-up-statistics",
+                {"date_ms": date_ms}, kind="daily", refresh=refresh) or {}
 
 
-def limit_up_pool(date_ms: int | None = None, size: int = 200) -> dict[str, Any]:
+def limit_up_pool(date_ms: int | None = None, size: int = 200,
+                  refresh: bool = False) -> dict[str, Any]:
     return (_get("/api/a-share/special-data/limit-up-pool",
                  {"date_ms": date_ms, "page": 1, "size": size,
-                  "sort_field": "continue_day_cnt", "sort_dir": "desc"}, ttl=30) or {})
+                  "sort_field": "continue_day_cnt", "sort_dir": "desc"},
+                 kind="daily", refresh=refresh) or {})
 
 
-def limit_down_pool(date_ms: int | None = None, size: int = 200) -> dict[str, Any]:
+def limit_down_pool(date_ms: int | None = None, size: int = 200,
+                    refresh: bool = False) -> dict[str, Any]:
     return (_get("/api/a-share/special-data/limit-down-pool",
-                 {"date_ms": date_ms, "page": 1, "size": size}, ttl=30) or {})
+                 {"date_ms": date_ms, "page": 1, "size": size},
+                 kind="daily", refresh=refresh) or {})
 
 
-def limit_break_pool(date_ms: int | None = None, size: int = 200) -> dict[str, Any]:
+def limit_break_pool(date_ms: int | None = None, size: int = 200,
+                     refresh: bool = False) -> dict[str, Any]:
     return (_get("/api/a-share/special-data/limit-break-pool",
-                 {"date_ms": date_ms, "page": 1, "size": size}, ttl=30) or {})
+                 {"date_ms": date_ms, "page": 1, "size": size},
+                 kind="daily", refresh=refresh) or {})
 
 
 def limit_up_ladder() -> list[dict[str, Any]]:
-    return (_get("/api/a-share/special-data/limit-up-ladder", {}, ttl=120) or {}).get("item") or []
+    return (_get("/api/a-share/special-data/limit-up-ladder", {}, kind="daily") or {}).get("item") or []
 
 
 # ------------------------------------------------------------------ 特色数据
 def hot_stock_list(period: str = "day", limit: int = 30) -> list[dict[str, Any]]:
-    return (_get("/api/a-share/special-data/hot-stock-list", {"period": period, "limit": limit}, ttl=120) or {}).get("item") or []
+    return (_get("/api/a-share/special-data/hot-stock-list", {"period": period, "limit": limit}, kind="daily") or {}).get("item") or []
 
 
 def dragon_tiger_list(board_type: str = "all", size: int = 100) -> dict[str, Any]:
     return (_get("/api/a-share/special-data/dragon-tiger-list",
-                 {"board_type": board_type, "size": size}, ttl=120) or {})
+                 {"board_type": board_type, "size": size}, kind="daily") or {})

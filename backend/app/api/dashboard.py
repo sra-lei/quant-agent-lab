@@ -18,6 +18,7 @@ from typing import Any
 
 from fastapi import APIRouter, Query
 
+from app.core import cache
 from app.db.models import Position
 from app.db.session import session_scope
 from app.repo import market
@@ -46,12 +47,15 @@ def _sentiment_series(days: int = 60) -> list[dict[str, Any]]:
     return out
 
 
-def _fuyao_limit_stats() -> dict[str, Any] | None:
-    """取复要的涨跌停统计与三池；不可用时返回 None，由调用方回退本地计算。"""
+def _fuyao_limit_stats(refresh: bool = False) -> dict[str, Any] | None:
+    """取复要的涨跌停统计与三池；不可用时返回 None，由调用方回退本地计算。
+
+    一次请求里只调一次，四个模块共用（早期版本每个模块各调一次）。
+    """
     try:
         from app.data.fuyao_provider import FuyaoProvider
 
-        return FuyaoProvider().limit_stats(None)
+        return FuyaoProvider().limit_stats(None, refresh=refresh)
     except Exception:  # noqa: BLE001
         return None
 
@@ -68,20 +72,18 @@ def _conflict_text(s: dict[str, Any]) -> str:
     return f"涨跌分化偏强，中位 {t['med']:+.2f}%，上涨 {t['up']} 家"
 
 
-def _panorama() -> dict[str, Any]:
+def _panorama(s: dict[str, Any] | None, fy: dict[str, Any] | None,
+              market_error: str | None = None) -> dict[str, Any]:
     """全景态势：由本地行情库实时计算，不再使用 mock。"""
-    try:
-        s = market.snapshot()
-    except Exception as exc:  # noqa: BLE001
+    if s is None:
         return {
             "status": "degraded",
             "source": "本地库（em_stock_1d_kdata）",
             "as_of": AS_OF,
-            "note": f"行情库读取失败：{type(exc).__name__}: {exc}",
+            "note": f"行情库读取失败：{market_error or '未知错误'}",
             "data": None,
         }
     t = s["today"]
-    fy = _fuyao_limit_stats()
 
     evidences = list(s["evidences"])
     source = "本地库 em_stock_1d_kdata（实时计算）"
@@ -132,23 +134,21 @@ def _panorama() -> dict[str, Any]:
     }
 
 
-def _sentiment() -> dict[str, Any]:
+def _sentiment(s: dict[str, Any] | None, fy: dict[str, Any] | None,
+               market_error: str | None = None) -> dict[str, Any]:
     """情绪脉搏：连续 60 个交易日的情绪指数序列 + 当日极端标的。"""
-    try:
-        s = market.snapshot()
-    except Exception as exc:  # noqa: BLE001
+    if s is None:
         return {
             "status": "degraded",
             "source": "本地库（em_stock_1d_kdata）",
             "as_of": AS_OF,
-            "note": f"行情库读取失败：{type(exc).__name__}: {exc}",
+            "note": f"行情库读取失败：{market_error or '未知错误'}",
             "data": None,
         }
     extremes = s["extremes"]
     source = "本地库 em_stock_1d_kdata（实时计算）"
     note = "指数由涨跌家数、中位涨幅、涨跌停家数合成；连板数按涨跌幅阈值判定"
 
-    fy = _fuyao_limit_stats()
     if fy and fy.get("limit_up"):
         hot = sorted(fy["limit_up"], key=lambda r: -(r.get("continue_day_cnt") or 0))[:3]
         cold = sorted(fy.get("limit_down") or [], key=lambda r: r.get("price_change_ratio_pct") or 0)[:2]
@@ -175,19 +175,18 @@ def _sentiment() -> dict[str, Any]:
     }
 
 
-def _opportunity() -> dict[str, Any]:
+def _opportunity(s: dict[str, Any] | None, fy: dict[str, Any] | None,
+                 market_error: str | None = None) -> dict[str, Any]:
     """机会雷达：五个维度与行业推荐全部由行情库计算。"""
-    try:
-        s = market.snapshot()
-        opp = s.get("opportunity") or {}
-    except Exception as exc:  # noqa: BLE001
+    if s is None:
         return {
             "status": "degraded",
             "source": "本地库（em_stock_1d_kdata + 申万行业）",
             "as_of": AS_OF,
-            "note": f"行情库读取失败：{type(exc).__name__}: {exc}",
+            "note": f"行情库读取失败：{market_error or '未知错误'}",
             "data": None,
         }
+    opp = s.get("opportunity") or {}
 
     if not opp.get("axes"):
         return {
@@ -203,7 +202,6 @@ def _opportunity() -> dict[str, Any]:
     note = "量能强度用成交额代理；推荐按涨停家数优先排序"
 
     # 有复要时，推荐方向改用「涨停题材」——游资跟随的是题材不是行业
-    fy = _fuyao_limit_stats()
     if fy and fy.get("limit_up"):
         from collections import Counter
 
@@ -237,16 +235,15 @@ def _opportunity() -> dict[str, Any]:
     }
 
 
-def _risks() -> dict[str, Any]:
+def _risks(s: dict[str, Any] | None, fy: dict[str, Any] | None,
+           market_error: str | None = None) -> dict[str, Any]:
     """风险预警：全部由本地行情库 + 持仓实时计算，没有命中就返回空列表。"""
-    try:
-        s = market.snapshot()
-    except Exception as exc:  # noqa: BLE001
+    if s is None:
         return {
             "status": "degraded",
             "source": "本地库（em_stock_1d_kdata）",
             "as_of": AS_OF,
-            "note": f"行情库读取失败：{type(exc).__name__}: {exc}",
+            "note": f"行情库读取失败：{market_error or '未知错误'}",
             "data": None,
         }
 
@@ -273,7 +270,6 @@ def _risks() -> dict[str, Any]:
             "time": stamp,
         })
 
-    fy = _fuyao_limit_stats()
     if fy and fy.get("stat"):
         st = fy["stat"]
         seal = st.get("seal_rate")
@@ -476,18 +472,34 @@ def _portfolio() -> dict[str, Any]:
 
 
 @router.get("")
-def dashboard(date_: str | None = Query(default=None, alias="date")) -> dict[str, Any]:
+def dashboard(
+    date_: str | None = Query(default=None, alias="date"),
+    refresh: bool = Query(default=False, description="跳过缓存强制重算"),
+) -> dict[str, Any]:
+    # 一次请求只算一次：复要统计 + 本地行情快照，四个模块共用
+    # （之前每个模块各调一次，refresh 时等于重算 4 遍）
+    fy = _fuyao_limit_stats(refresh=refresh)
+    try:
+        snap = market.snapshot(force=refresh)
+        market_error = None
+    except Exception as exc:  # noqa: BLE001
+        snap, market_error = None, f"{type(exc).__name__}: {exc}"
+
     modules = {
-        "panorama": _panorama(),
-        "sentiment": _sentiment(),
-        "opportunity": _opportunity(),
-        "risks": _risks(),
+        "panorama": _panorama(snap, fy, market_error),
+        "sentiment": _sentiment(snap, fy, market_error),
+        "opportunity": _opportunity(snap, fy, market_error),
+        "risks": _risks(snap, fy, market_error),
         "portfolio": _portfolio(),
     }
     degraded = [k for k, v in modules.items() if v["status"] != "ok"]
     as_of = date_ or next(
         (m["as_of"] for m in modules.values() if m.get("status") == "ok" and m.get("as_of")), AS_OF
     )
+
+    # 用最近一次 snapshot 的元信息：再调一次会得到"命中"，反而不准
+    market_cache = market.last_cache_meta()
+
     return {
         "as_of": as_of,
         "generated_at": datetime.now().isoformat(timespec="seconds"),
@@ -497,5 +509,13 @@ def dashboard(date_: str | None = Query(default=None, alias="date")) -> dict[str
         "pending_modules": [
             {"key": "capital_flow", "label": "资金博弈图", "reason": "缺资金流数据源（东财 push2 不可达）"}
         ],
+        "cache": {
+            "mode": "intraday" if cache.is_trading_session() else "closed",
+            "hit": bool(market_cache.get("hit")),
+            "source": market_cache.get("source"),
+            "age_s": market_cache.get("age_s"),
+            "ttl_s": market_cache.get("ttl_s"),
+            "refreshed": refresh,
+        },
         "modules": modules,
     }

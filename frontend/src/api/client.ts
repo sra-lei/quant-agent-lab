@@ -268,6 +268,15 @@ export interface DashboardPayload {
   as_of: string
   generated_at: string
   mock: boolean
+  //: 缓存元信息：mode=intraday/closed，hit 表示直接命中缓存
+  cache?: {
+    mode: string
+    hit: boolean
+    source: string | null
+    age_s: number | null
+    ttl_s: number | null
+    refreshed: boolean
+  }
   degraded_modules: string[]
   pending_modules?: Array<{ key: string; label: string; reason: string }>
   modules: {
@@ -708,7 +717,8 @@ export const api = {
   report: (id: string) => get<AgentReport>(`/reports/${id}`),
   deleteReport: (id: string) => del<{ deleted: string }>(`/reports/${id}`),
 
-  dashboard: () => get<DashboardPayload>('/dashboard'),
+  dashboard: (refresh = false) =>
+    get<DashboardPayload>(`/dashboard${refresh ? '?refresh=1' : ''}`),
 
   // ---- 日线二买
   erMaiDates: (limit = 30) => get<ErMaiDateItem[]>(`/er-mai/dates?limit=${limit}`),

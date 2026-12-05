@@ -15,24 +15,19 @@
 
 from __future__ import annotations
 
-import json
 import os
 import sqlite3
-import threading
 import time
-from pathlib import Path
+from datetime import datetime
 from typing import Any
 
 import pandas as pd
 
+from app.core import cache
+
 KDATA = os.path.expanduser("~/zvt-home/data/em/em_stock_1d_kdata.db")
-CACHE = Path(__file__).resolve().parents[2] / ".cache" / "market_snapshot.json"
-TTL_SECONDS = 600
 LOOKBACK_DAYS = 120
 META = os.path.expanduser("~/zvt-home/data/em/em_stock_meta.db")
-
-_lock = threading.Lock()
-_mem: dict[str, Any] = {"ts": 0.0, "data": None}
 
 
 def _limit_pct(code: str) -> float:
@@ -347,29 +342,34 @@ def _compute() -> dict[str, Any]:
     }
 
 
+def _latest_trade_date() -> str:
+    """库里最新的交易日，用作缓存键（走 timestamp 索引，毫秒级）。"""
+    conn = sqlite3.connect(f"file:{KDATA}?mode=ro", uri=True)
+    try:
+        row = conn.execute("SELECT MAX(timestamp) FROM stock_1d_kdata").fetchone()
+    finally:
+        conn.close()
+    return str(row[0])[:10] if row and row[0] else datetime.now().strftime("%Y-%m-%d")
+
+
 def snapshot(force: bool = False) -> dict[str, Any]:
-    """取全市场快照，内存 → 磁盘 → 重算三级缓存。"""
-    now = time.time()
-    if not force and _mem["data"] and now - _mem["ts"] < TTL_SECONDS:
-        return _mem["data"]
+    """取全市场快照。
 
-    with _lock:
-        if not force and _mem["data"] and time.time() - _mem["ts"] < TTL_SECONDS:
-            return _mem["data"]
+    缓存键是**交易日**：同一天内反复访问只算一次，收盘后锁定到次日开盘。
+    `force=True` 绕过缓存（页面的「刷新」按钮）。
+    """
+    trade_date = _latest_trade_date()
+    data, meta = cache.memo("market", trade_date, _compute, kind="daily", refresh=force)
+    out = dict(data)
+    out["_cache"] = meta
+    global _last_meta
+    _last_meta = meta
+    return out
 
-        if not force and CACHE.is_file():
-            try:
-                cached = json.loads(CACHE.read_text())
-                age = time.time() - float(cached.get("_ts", 0))
-                if age < TTL_SECONDS:
-                    _mem["data"], _mem["ts"] = cached, now
-                    return cached
-            except Exception:  # noqa: BLE001
-                pass
 
-        data = _compute()
-        data["_ts"] = time.time()
-        CACHE.parent.mkdir(parents=True, exist_ok=True)
-        CACHE.write_text(json.dumps(data, ensure_ascii=False))
-        _mem["data"], _mem["ts"] = data, now
-        return data
+_last_meta: dict[str, Any] = {}
+
+
+def last_cache_meta() -> dict[str, Any]:
+    """最近一次 snapshot() 的缓存元信息（供接口层回显命中情况）。"""
+    return dict(_last_meta)

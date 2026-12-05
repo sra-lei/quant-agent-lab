@@ -79,7 +79,7 @@ class FuyaoProvider:
             return {}
         try:
             data = fuyao._get("/api/a-share/valuations/snapshot",
-                              {"thscodes": ",".join(_thscode(c) for c in codes)}, ttl=300) or {}
+                              {"thscodes": ",".join(_thscode(c) for c in codes)}, kind="static") or {}
         except fuyao.FuyaoError as exc:
             raise ProviderError(f"估值快照失败: {exc}") from exc
 
@@ -122,18 +122,18 @@ class FuyaoProvider:
                              turnover_rate=None)
 
     # ------------------------------------------------------------------ 特色数据
-    def limit_stats(self, on: date | None = None) -> dict[str, Any]:
+    def limit_stats(self, on: date | None = None, refresh: bool = False) -> dict[str, Any]:
         """涨停统计 + 三池，供总览页使用。`on=None` 表示取服务端最新交易日。"""
         ms = _ms(on) if on else None
-        stat = fuyao.limit_up_statistics(ms)
+        stat = fuyao.limit_up_statistics(ms, refresh=refresh)
         # 三池必须带具体交易日：不传 date_ms 时接口会返回空列表
         if ms is None:
             td = stat.get("trade_date")
             if td:
                 ms = _ms(datetime.strptime(str(td), "%Y-%m-%d").date())
-        up = fuyao.limit_up_pool(ms, size=50)
-        down = fuyao.limit_down_pool(ms, size=50)
-        broke = fuyao.limit_break_pool(ms, size=50)
+        up = fuyao.limit_up_pool(ms, size=50, refresh=refresh)
+        down = fuyao.limit_down_pool(ms, size=50, refresh=refresh)
+        broke = fuyao.limit_break_pool(ms, size=50, refresh=refresh)
         return {
             "stat": stat,
             "limit_up": up.get("item") or [],

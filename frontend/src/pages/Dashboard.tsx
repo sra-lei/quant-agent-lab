@@ -1,4 +1,5 @@
-import { useQuery } from '@tanstack/react-query'
+import { useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Alert,
   Button,
@@ -537,7 +538,19 @@ function Portfolio({ module }: { module: DashboardModule<PortfolioData> }) {
 
 // ------------------------------------------------------------------ page
 export default function Dashboard() {
-  const q = useQuery({ queryKey: ['dashboard'], queryFn: api.dashboard })
+  const qc = useQueryClient()
+  const q = useQuery({ queryKey: ['dashboard'], queryFn: () => api.dashboard() })
+  const [refreshing, setRefreshing] = useState(false)
+
+  const forceRefresh = async () => {
+    setRefreshing(true)
+    try {
+      const fresh = await api.dashboard(true)
+      qc.setQueryData(['dashboard'], fresh)
+    } finally {
+      setRefreshing(false)
+    }
+  }
 
   if (q.isError) {
     return (
@@ -566,12 +579,18 @@ export default function Dashboard() {
           </Title>
           <Text type="secondary" style={{ fontSize: 12 }}>
             数据截止 {data.as_of} · 生成于 {data.generated_at.replace('T', ' ')}
+            {data.cache
+              ? data.cache.hit
+                ? ` · 缓存命中（${data.cache.source === 'disk' ? '磁盘' : '内存'}，${Math.round(data.cache.age_s ?? 0)}s 前）`
+                : ' · 实时计算'
+              : ''}
+            {data.cache?.mode === 'closed' ? ' · 收盘锁定' : ''}
             {data.mock ? ' · 当前为占位数据' : ''}
           </Text>
         </div>
         <Space>
           {data.mock && <Tag color="orange">MOCK</Tag>}
-          <Button icon={<ReloadOutlined />} loading={q.isFetching} onClick={() => q.refetch()}>
+          <Button icon={<ReloadOutlined />} loading={refreshing || q.isFetching} onClick={forceRefresh}>
             刷新
           </Button>
         </Space>
