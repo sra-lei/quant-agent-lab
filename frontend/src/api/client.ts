@@ -570,6 +570,8 @@ export interface PositionsSummary {
   holding_count: number
   closed_count: number
   market_value: number
+  cash_balance: number | null
+  total_assets: number | null
   cost_value: number
   unrealized_pnl: number
   unrealized_pct: number | null
@@ -758,6 +760,9 @@ export const api = {
   updateTrade: (id: string, tradeId: string, body: { fee?: number; note?: string }) =>
     put<Holding>(`/positions/${id}/trades/${tradeId}`, body),
   deletePosition: (id: string) => del<{ deleted: string }>(`/positions/${id}`),
+  account: () => get<{ cash_balance: number | null }>('/positions/account'),
+  setAccount: (cash_balance: number) =>
+    put<{ cash_balance: number }>('/positions/account', { cash_balance }),
 
   // ---- 策略回测
   strategyPresets: () => get<StrategyPreset[]>('/strategies/presets'),

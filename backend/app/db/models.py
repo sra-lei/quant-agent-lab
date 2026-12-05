@@ -302,6 +302,16 @@ class Position(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now, onupdate=_now)
 
 
+class AccountState(Base):
+    """账户级键值状态，目前只存可用余额。"""
+
+    __tablename__ = "account_state"
+
+    key: Mapped[str] = mapped_column(String(32), primary_key=True)
+    value: Mapped[dict] = mapped_column(JSON, default=dict)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now, onupdate=_now)
+
+
 class PositionTrade(Base):
     """持仓买卖流水。持仓的均价与已实现盈亏都能由流水重算出来。"""
 

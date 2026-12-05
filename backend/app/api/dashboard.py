@@ -252,7 +252,7 @@ def _portfolio() -> dict[str, Any]:
         {
             "code": e["stock_code"],
             "name": e["stock_name"],
-            "cost": round(e["avg_cost"], 2),
+            "cost": round(e["avg_cost"], 3),
             "price": e["price"],
             "pnl_pct": e["pnl_pct"],
             "weight": round((e["market_value"] or 0) / value * 100, 1) if value else 0,

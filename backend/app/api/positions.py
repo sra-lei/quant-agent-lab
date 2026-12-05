@@ -16,7 +16,7 @@ from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import desc
 
-from app.db.models import Position, PositionTrade
+from app.db.models import AccountState, Position, PositionTrade
 from app.db.session import session_scope
 from app.repo import positions as repo
 
@@ -48,6 +48,10 @@ class TradeUpdateIn(BaseModel):
     note: str | None = None
 
 
+class CashIn(BaseModel):
+    cash_balance: float = Field(ge=0)
+
+
 class UpdateIn(BaseModel):
     stop_loss: float | None = None
     target_price: float | None = None
@@ -62,7 +66,7 @@ def _serialize(p: Position) -> dict[str, Any]:
         "stock_name": p.stock_name,
         "status": p.status,
         "open_date": p.open_date,
-        "avg_cost": round(float(p.avg_cost or 0), 4),
+        "avg_cost": round(float(p.avg_cost or 0), 3),
         "quantity": int(p.quantity or 0),
         "initial_quantity": int(p.initial_quantity or 0),
         "realized_pnl": round(float(p.realized_pnl or 0), 2),
@@ -72,6 +76,14 @@ def _serialize(p: Position) -> dict[str, Any]:
         "close_date": p.close_date,
         "created_at": p.created_at.isoformat() if p.created_at else None,
     }
+
+
+def _cash(db) -> float | None:
+    row = db.get(AccountState, "cash")
+    if row is None:
+        return None
+    val = (row.value or {}).get("balance")
+    return float(val) if val is not None else None
 
 
 def _get(db, position_id: str) -> Position:
@@ -103,12 +115,18 @@ def list_positions(status: str = Query(default="all")) -> dict[str, Any]:
     # 部分卖出后持仓仍在 holding，但已实现盈亏已经产生，必须一起算
     realized = sum(i["realized_pnl"] or 0 for i in enriched)
 
+    with session_scope() as db:
+        cash = _cash(db)
+
     return {
         "items": enriched,
         "summary": {
             "holding_count": len(holding),
             "closed_count": len(closed),
             "market_value": round(market_value, 2),
+            "cash_balance": round(cash, 2) if cash is not None else None,
+            #: 总资产 = 持仓市值 + 可用余额；没填余额时为 None，不拿 0 冒充
+            "total_assets": round(market_value + cash, 2) if cash is not None else None,
             "cost_value": round(cost_value, 2),
             "unrealized_pnl": round(unrealized, 2),
             "unrealized_pct": round(unrealized / cost_value * 100, 2) if cost_value else None,
@@ -135,7 +153,7 @@ def create_position(body: CreateIn) -> dict[str, Any]:
             position_id=pid, stock_code=code, stock_name=name, status="holding",
             open_date=body.open_date,
             # 建仓也要把手续费摊进成本，否则和后续加仓口径不一致
-            avg_cost=round((body.price * body.quantity + body.fee) / body.quantity, 6),
+            avg_cost=round((body.price * body.quantity + body.fee) / body.quantity, 3),
             quantity=body.quantity,
             initial_quantity=body.quantity, realized_pnl=0.0,
             stop_loss=body.stop_loss, target_price=body.target_price, note=body.note,
@@ -146,6 +164,24 @@ def create_position(body: CreateIn) -> dict[str, Any]:
             fee=body.fee, note="建仓",
         ))
     return {"position_id": pid, "stock_code": code, "stock_name": name}
+
+
+@router.get("/account")
+def get_account() -> dict[str, Any]:
+    with session_scope() as db:
+        cash = _cash(db)
+    return {"cash_balance": round(cash, 2) if cash is not None else None}
+
+
+@router.put("/account")
+def set_account(body: CashIn) -> dict[str, Any]:
+    with session_scope() as db:
+        row = db.get(AccountState, "cash")
+        if row is None:
+            db.add(AccountState(key="cash", value={"balance": body.cash_balance}))
+        else:
+            row.value = {"balance": body.cash_balance}
+    return {"cash_balance": body.cash_balance}
 
 
 @router.put("/{position_id}")
@@ -175,7 +211,7 @@ def add_position(position_id: str, body: TradeIn) -> dict[str, Any]:
         cost_before = float(row.avg_cost or 0)
         qty_after = qty_before + body.quantity
         row.avg_cost = round(
-            (cost_before * qty_before + body.price * body.quantity + body.fee) / qty_after, 6
+            (cost_before * qty_before + body.price * body.quantity + body.fee) / qty_after, 3
         )
         row.quantity = qty_after
         row.initial_quantity = int(row.initial_quantity or 0) + body.quantity
@@ -242,7 +278,7 @@ def _recalc(db, row: Position) -> None:
             qty -= t.quantity
             last_sell_date = t.trade_date
 
-    row.avg_cost = round(avg, 6)
+    row.avg_cost = round(avg, 3)
     row.quantity = max(qty, 0)
     row.initial_quantity = initial
     row.realized_pnl = round(realized, 4)

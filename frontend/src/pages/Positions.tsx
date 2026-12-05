@@ -40,11 +40,13 @@ export default function Positions() {
   const [editTarget, setEditTarget] = useState<Holding | null>(null)
   const [tradesOf, setTradesOf] = useState<Holding | null>(null)
   const [editTrade, setEditTrade] = useState<{ posId: string; trade: PositionTrade } | null>(null)
+  const [cashOpen, setCashOpen] = useState(false)
 
   const [createForm] = Form.useForm()
   const [tradeForm] = Form.useForm()
   const [editForm] = Form.useForm()
   const [tradeEditForm] = Form.useForm()
+  const [cashForm] = Form.useForm()
 
   const { data, isLoading } = useQuery({ queryKey: ['positions'], queryFn: () => api.positions('all') })
   const trades = useQuery({
@@ -100,6 +102,16 @@ export default function Positions() {
     onError: (e: Error) => message.error(`更新失败：${e.message}`),
   })
 
+  const saveCash = useMutation({
+    mutationFn: (v: number) => api.setAccount(v),
+    onSuccess: () => {
+      refresh()
+      setCashOpen(false)
+      message.success('可用余额已更新')
+    },
+    onError: (e: Error) => message.error(`保存失败：${e.message}`),
+  })
+
   const remove = useMutation({
     mutationFn: api.deletePosition,
     onSuccess: () => {
@@ -151,7 +163,7 @@ export default function Positions() {
       width: 120,
       render: (_: unknown, r: Holding) => (
         <div>
-          <div>{r.avg_cost.toFixed(2)}</div>
+          <div>{r.avg_cost.toFixed(3)}</div>
           <Text type="secondary" style={{ fontSize: 11 }}>
             {r.price == null ? '无行情' : r.price.toFixed(2)}
           </Text>
@@ -247,7 +259,7 @@ export default function Positions() {
         </Text>
       ),
     },
-    { title: '成本', dataIndex: 'avg_cost', width: 90, render: (v: number) => v.toFixed(2) },
+    { title: '成本', dataIndex: 'avg_cost', width: 100, render: (v: number) => v.toFixed(3) },
     { title: '数量', dataIndex: 'initial_quantity', width: 80 },
     {
       title: '已实现盈亏',
@@ -294,8 +306,8 @@ export default function Positions() {
         style={{ marginBottom: 12 }}
         message={
           tradeTarget.side === 'sell'
-            ? `当前持仓 ${tradeTarget.pos.quantity} 股，均价 ${tradeTarget.pos.avg_cost.toFixed(2)}。可部分卖出，卖完自动转为已清仓。`
-            : `当前持仓 ${tradeTarget.pos.quantity} 股，均价 ${tradeTarget.pos.avg_cost.toFixed(2)}。`
+            ? `当前持仓 ${tradeTarget.pos.quantity} 股，均价 ${tradeTarget.pos.avg_cost.toFixed(3)}。可部分卖出，卖完自动转为已清仓。`
+            : `当前持仓 ${tradeTarget.pos.quantity} 股，均价 ${tradeTarget.pos.avg_cost.toFixed(3)}。`
         }
       />
       <Form
@@ -352,7 +364,32 @@ export default function Positions() {
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
       <Card size="small">
         <Space size={40} wrap>
-          <Statistic title="持仓市值" value={s?.market_value ?? 0} precision={0} prefix="¥" />
+          <Statistic
+            title="总资产"
+            value={s?.total_assets == null ? '—' : s.total_assets.toLocaleString(undefined, { maximumFractionDigits: 2 })}
+            prefix={s?.total_assets == null ? '' : '¥'}
+            valueStyle={{ fontSize: 22, fontWeight: 600 }}
+          />
+          <div>
+            <Statistic
+              title="可用余额"
+              value={s?.cash_balance == null ? '未设置' : s.cash_balance.toLocaleString(undefined, { maximumFractionDigits: 2 })}
+              prefix={s?.cash_balance == null ? '' : '¥'}
+              valueStyle={{ fontSize: 20 }}
+            />
+            <Button
+              type="link"
+              size="small"
+              style={{ padding: 0, height: 18, fontSize: 12 }}
+              onClick={() => {
+                cashForm.setFieldsValue({ cash: s?.cash_balance ?? 0 })
+                setCashOpen(true)
+              }}
+            >
+              编辑
+            </Button>
+          </div>
+          <Statistic title="持仓市值" value={s?.market_value ?? 0} precision={2} prefix="¥" />
           <Statistic
             title="浮动盈亏"
             value={s?.unrealized_pnl ?? 0}
@@ -528,6 +565,27 @@ export default function Positions() {
       </Modal>
 
       {tradeModal}
+
+      <Modal
+        title="设置可用余额"
+        open={cashOpen}
+        onCancel={() => setCashOpen(false)}
+        onOk={() => cashForm.submit()}
+        confirmLoading={saveCash.isPending}
+        width={400}
+      >
+        <Alert
+          type="info"
+          showIcon
+          style={{ marginBottom: 12 }}
+          message="总资产 = 持仓市值 + 可用余额。余额需手动维护，买卖不会自动扣减。"
+        />
+        <Form form={cashForm} layout="vertical" onFinish={(v) => saveCash.mutate(Number(v.cash ?? 0))}>
+          <Form.Item label="可用余额（元）" name="cash" rules={[{ required: true }]}>
+            <InputNumber min={0} step={1000} style={{ width: '100%' }} />
+          </Form.Item>
+        </Form>
+      </Modal>
 
       <Modal
         title="编辑流水"
