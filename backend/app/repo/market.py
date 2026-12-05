@@ -31,7 +31,16 @@ META = os.path.expanduser("~/zvt-home/data/em/em_stock_meta.db")
 
 
 def _limit_pct(code: str) -> float:
-    return 19.8 if code.startswith("30") else 9.8
+    """按板块返回涨停阈值（判断是否涨停用）。
+
+    北交所 30%、创业板与科创板 20%、主板 10%，留 0.2% 余量吸收四舍五入。
+    """
+    code = str(code)
+    if code.startswith("920") or code.startswith("8") or code.startswith("4"):
+        return 29.8
+    if code.startswith("30") or code.startswith("688"):
+        return 19.8
+    return 9.8
 
 
 def _load(days: int = LOOKBACK_DAYS) -> pd.DataFrame:
