@@ -180,7 +180,8 @@ export interface DashboardModule<T> {
   source: string
   as_of?: string
   note?: string
-  data: T
+  //: 后端读取失败时为 null，前端必须显示占位而不是把空数据画成 0
+  data: T | null
 }
 
 export interface PanoramaData {

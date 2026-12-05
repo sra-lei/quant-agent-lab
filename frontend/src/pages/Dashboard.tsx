@@ -87,7 +87,14 @@ function ModuleCard<T>({
       }
       extra={<StatusTag status={module.status} source={module.source} note={module.note} />}
     >
-      {children}
+      {module.data ? (
+        children
+      ) : (
+        <Empty
+          image={Empty.PRESENTED_IMAGE_SIMPLE}
+          description={module.note ?? '数据不可用'}
+        />
+      )}
     </Card>
   )
 }
@@ -95,6 +102,7 @@ function ModuleCard<T>({
 // ------------------------------------------------------------------ 模块一
 function Panorama({ module }: { module: DashboardModule<PanoramaData> }) {
   const d = module.data
+  if (!d) return null
   const up = d.sentiment_index.delta >= 0
   return (
     <ModuleCard index="01" title="全景态势图" module={module}>
@@ -202,6 +210,7 @@ function FlowList({
 
 function CapitalFlow({ module }: { module: DashboardModule<CapitalFlowData> }) {
   const d = module.data
+  if (!d) return null
   return (
     <ModuleCard index="02" title="资金博弈图" module={module}>
       <Row gutter={16}>
@@ -224,7 +233,9 @@ function CapitalFlow({ module }: { module: DashboardModule<CapitalFlowData> }) {
 
 // ------------------------------------------------------------------ 模块三
 function Sparkline({ module }: { module: DashboardModule<SentimentData> }) {
-  const { series, ma20 } = module.data
+  const data = module.data
+  if (!data) return null
+  const { series, ma20 } = data
   const W = 560
   const H = 150
   const P = 10
@@ -283,6 +294,7 @@ function Sparkline({ module }: { module: DashboardModule<SentimentData> }) {
 
 function Sentiment({ module }: { module: DashboardModule<SentimentData> }) {
   const d = module.data
+  if (!d) return null
   return (
     <ModuleCard index="03" title="情绪脉搏图" module={module}>
       <Sparkline module={module} />
@@ -367,6 +379,7 @@ function RadarChart({ axes, today, ma5 }: { axes: string[]; today: number[]; ma5
 
 function Opportunity({ module }: { module: DashboardModule<OpportunityData> }) {
   const d = module.data
+  if (!d) return null
   return (
     <ModuleCard index="04" title="机会雷达图" module={module}>
       <Row gutter={8} align="middle">
@@ -421,7 +434,7 @@ const LEVEL_LABEL: Record<RiskItem['level'], string> = {
 }
 
 function Risks({ module }: { module: DashboardModule<{ items: RiskItem[] }> }) {
-  const items = module.data.items
+  const items = module.data?.items ?? []
   return (
     <ModuleCard index="05" title="风险预警列表" module={module}>
       <Space direction="vertical" size={0} style={{ width: '100%', maxHeight: 190, overflowY: 'auto' }}>
@@ -478,6 +491,7 @@ const ACTION_META: Record<string, { color: string; label: string }> = {
 
 function Portfolio({ module }: { module: DashboardModule<PortfolioData> }) {
   const d = module.data
+  if (!d) return null
   const s = d.summary
 
   const columns: ColumnsType<Position> = [

@@ -18,6 +18,8 @@ from typing import Any
 
 from fastapi import APIRouter, Query
 
+from app.repo import market
+
 router = APIRouter(prefix="/api/dashboard")
 
 #: 与真实 2026-11-12 的盘面对齐，方便评审时对照
@@ -41,33 +43,46 @@ def _sentiment_series(days: int = 60) -> list[dict[str, Any]]:
     return out
 
 
+def _conflict_text(s: dict[str, Any]) -> str:
+    t = s["today"]
+    ratio = t["up"] / max(t["n"], 1)
+    if ratio <= 0.2 and t["lu"] >= 20:
+        return f"全市场普跌，但仍有 {t['lu']} 家涨停——恐慌中没有出现全面溃散"
+    if ratio >= 0.8:
+        return f"全市场普涨（涨 {t['up']} / 跌 {t['down']}），跌停仅 {t['ld']} 家"
+    if t["med"] < 0:
+        return f"涨跌分化偏弱，中位 {t['med']:+.2f}%，上涨 {t['up']} 家"
+    return f"涨跌分化偏强，中位 {t['med']:+.2f}%，上涨 {t['up']} 家"
+
+
 def _panorama() -> dict[str, Any]:
+    """全景态势：由本地行情库实时计算，不再使用 mock。"""
+    try:
+        s = market.snapshot()
+    except Exception as exc:  # noqa: BLE001
+        return {
+            "status": "degraded",
+            "source": "本地库（em_stock_1d_kdata）",
+            "as_of": AS_OF,
+            "note": f"行情库读取失败：{type(exc).__name__}: {exc}",
+            "data": None,
+        }
+    t = s["today"]
     return {
-        "status": "degraded",
-        "source": "mock（待接 agent:planner）",
-        "as_of": f"{AS_OF} 15:35",
-        "note": "战略要览尚未接入 planner 输出，以下为示例文案",
+        "status": "ok",
+        "source": "本地库 em_stock_1d_kdata（实时计算）",
+        "as_of": s["as_of_date"],
+        "note": "情绪指数为本地合成口径，非外部指数",
         "data": {
-            "brief": (
-                "情绪从高位回落，连板高度卡在 5 板，指数缩量下跌但涨停家数没崩，"
-                "属于退潮中的抵抗。今天不追高位接力，只做低位首板的确认；"
-                "防守优先级高于进攻。"
-            ),
-            "phase": {"key": "ebb", "label": "退潮", "since": AS_OF, "days": 1},
+            "brief": s["brief"],
+            "phase": s["phase"],
             "sentiment_index": {
-                "today": 42.6,
-                "yesterday": 58.1,
-                "delta": -15.5,
-                "trend_5d": "down",
+                "today": t["idx"],
+                "yesterday": t["prev_idx"],
+                "delta": t["delta"],
+                "trend_5d": s["trend_5d"],
             },
-            "core_conflict": {
-                "text": "指数缩量下跌 vs 连板高度仍在 5 板",
-                "evidences": [
-                    {"label": "成交额", "value": "1.60 万亿", "change": "-11.3%"},
-                    {"label": "涨停家数", "value": "37", "change": "前日 82"},
-                    {"label": "涨跌家数", "value": "656 / 3668", "change": "中位 -1.57%"},
-                ],
-            },
+            "core_conflict": {"text": _conflict_text(s), "evidences": s["evidences"]},
         },
     }
 
@@ -99,21 +114,23 @@ def _capital_flow() -> dict[str, Any]:
 
 
 def _sentiment() -> dict[str, Any]:
+    """情绪脉搏：连续 60 个交易日的情绪指数序列 + 当日极端标的。"""
+    try:
+        s = market.snapshot()
+    except Exception as exc:  # noqa: BLE001
+        return {
+            "status": "degraded",
+            "source": "本地库（em_stock_1d_kdata）",
+            "as_of": AS_OF,
+            "note": f"行情库读取失败：{type(exc).__name__}: {exc}",
+            "data": None,
+        }
     return {
-        "status": "degraded",
-        "source": "mock（zvt 已具备计算条件，P1 接入）",
-        "as_of": AS_OF,
-        "note": "曲线与极端标的为示例数据，尚未接本地库",
-        "data": {
-            "series": _sentiment_series(60),
-            "ma20": 55.4,
-            "extremes": [
-                {"type": "stock", "code": "600327", "name": "大东方", "reason": "5 连板，情绪最高标", "side": "hot"},
-                {"type": "stock", "code": "603366", "name": "日出东方", "reason": "5 连板，尾盘反复", "side": "hot"},
-                {"type": "stock", "code": "301502", "name": "华阳智能", "reason": "面王，冲高回落 17.56%", "side": "cold"},
-                {"type": "board", "code": "BK1036", "name": "半导体", "reason": "主力净流出 46 亿", "side": "cold"},
-            ],
-        },
+        "status": "ok",
+        "source": "本地库 em_stock_1d_kdata（实时计算）",
+        "as_of": s["as_of_date"],
+        "note": "指数由涨跌家数、中位涨幅、涨跌停家数合成；连板数按涨跌幅阈值判定",
+        "data": {"series": s["series"], "ma20": s["ma20"], "extremes": s["extremes"]},
     }
 
 
@@ -224,10 +241,13 @@ def dashboard(date_: str | None = Query(default=None, alias="date")) -> dict[str
         "portfolio": _portfolio(),
     }
     degraded = [k for k, v in modules.items() if v["status"] != "ok"]
+    as_of = date_ or next(
+        (m["as_of"] for m in modules.values() if m.get("status") == "ok" and m.get("as_of")), AS_OF
+    )
     return {
-        "as_of": date_ or AS_OF,
+        "as_of": as_of,
         "generated_at": datetime.now().isoformat(timespec="seconds"),
-        "mock": True,
+        "mock": len(degraded) == len(modules),
         "degraded_modules": degraded,
         "modules": modules,
     }
