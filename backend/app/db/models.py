@@ -273,6 +273,52 @@ class ScheduledJob(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now, onupdate=_now)
 
 
+class Position(Base):
+    """个股持仓（手动录入，与二买信号解耦）。
+
+    卖出不删除记录：`quantity` 减到 0 时状态转 `closed`，保留完整历史与已实现盈亏，
+    这样「卖出后的数据」依然可以复盘，而不是被覆盖掉。
+    """
+
+    __tablename__ = "positions"
+
+    position_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    stock_code: Mapped[str] = mapped_column(String(16), index=True)
+    stock_name: Mapped[str] = mapped_column(String(64), default="")
+    #: holding / closed
+    status: Mapped[str] = mapped_column(String(16), default="holding", index=True)
+    open_date: Mapped[str] = mapped_column(String(16), default="")
+    #: 当前持仓均价（买入时按加权平均滚动计算）
+    avg_cost: Mapped[float] = mapped_column(Float, default=0.0)
+    #: 当前剩余数量（股）
+    quantity: Mapped[int] = mapped_column(Integer, default=0)
+    initial_quantity: Mapped[int] = mapped_column(Integer, default=0)
+    realized_pnl: Mapped[float] = mapped_column(Float, default=0.0)
+    stop_loss: Mapped[float | None] = mapped_column(Float, nullable=True)
+    target_price: Mapped[float | None] = mapped_column(Float, nullable=True)
+    note: Mapped[str] = mapped_column(Text, default="")
+    close_date: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now, onupdate=_now)
+
+
+class PositionTrade(Base):
+    """持仓买卖流水。持仓的均价与已实现盈亏都能由流水重算出来。"""
+
+    __tablename__ = "position_trades"
+
+    trade_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    position_id: Mapped[str] = mapped_column(String(64), index=True)
+    #: buy / sell
+    side: Mapped[str] = mapped_column(String(8))
+    trade_date: Mapped[str] = mapped_column(String(16))
+    price: Mapped[float] = mapped_column(Float)
+    quantity: Mapped[int] = mapped_column(Integer)
+    fee: Mapped[float] = mapped_column(Float, default=0.0)
+    note: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+
+
 class ScheduledJobRun(Base):
     """定时任务执行历史。每次触发一条，running 先写、结束后更新。"""
 

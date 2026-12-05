@@ -18,7 +18,10 @@ from typing import Any
 
 from fastapi import APIRouter, Query
 
+from app.db.models import Position
+from app.db.session import session_scope
 from app.repo import market
+from app.repo import positions as positions_repo
 
 router = APIRouter(prefix="/api/dashboard")
 
@@ -202,30 +205,91 @@ def _risks() -> dict[str, Any]:
 
 
 def _portfolio() -> dict[str, Any]:
+    """持仓仪表盘：读手动录入的持仓，行情价补浮盈。"""
+    try:
+        with session_scope() as db:
+            rows = db.query(Position).filter(Position.status == "holding").all()
+            items = [
+                {
+                    "position_id": r.position_id, "stock_code": r.stock_code,
+                    "stock_name": r.stock_name, "avg_cost": float(r.avg_cost or 0),
+                    "quantity": int(r.quantity or 0), "stop_loss": r.stop_loss,
+                    "note": r.note or "",
+                }
+                for r in rows
+            ]
+    except Exception as exc:  # noqa: BLE001
+        return {
+            "status": "degraded",
+            "source": "本地库（positions）",
+            "as_of": AS_OF,
+            "note": f"持仓库读取失败：{type(exc).__name__}: {exc}",
+            "data": None,
+        }
+
+    if not items:
+        return {
+            "status": "ok",
+            "source": "手动录入持仓（positions 表）",
+            "as_of": datetime.now().strftime("%Y-%m-%d"),
+            "note": "还没有持仓记录，去「持仓」页添加",
+            "data": {
+                "summary": {"total_pnl": 0, "total_pnl_pct": 0, "today_pnl": 0, "match_score": None},
+                "positions": [],
+                "advices": [],
+            },
+        }
+
+    codes = sorted({i["stock_code"] for i in items})
+    quotes = positions_repo.prices(codes)
+    enriched = [positions_repo.enrich(i, quotes.get(i["stock_code"])) for i in items]
+    value = sum(e["market_value"] or 0 for e in enriched)
+    cost = sum(e["cost_value"] or 0 for e in enriched)
+    pnl = sum(e["pnl"] or 0 for e in enriched)
+    today = sum(e["today_pnl"] or 0 for e in enriched)
+
+    positions = [
+        {
+            "code": e["stock_code"],
+            "name": e["stock_name"],
+            "cost": round(e["avg_cost"], 2),
+            "price": e["price"],
+            "pnl_pct": e["pnl_pct"],
+            "weight": round((e["market_value"] or 0) / value * 100, 1) if value else 0,
+            "hot_board": (e.get("note") or "")[:12],
+        }
+        for e in sorted(enriched, key=lambda x: -(x["market_value"] or 0))
+    ]
+
+    advices = []
+    for e in enriched:
+        if e["stop_loss"] and e["price"] is not None and e["price"] <= float(e["stop_loss"]):
+            advices.append({
+                "code": e["stock_code"], "action": "reduce",
+                "reason": f"现价 {e['price']:.2f} 已跌破止损 {float(e['stop_loss']):.2f}",
+                "trigger": "立即处理",
+            })
+        elif e["to_stop_pct"] is not None and e["to_stop_pct"] < 3:
+            advices.append({
+                "code": e["stock_code"], "action": "watch",
+                "reason": f"距止损仅 {e['to_stop_pct']:.1f}%",
+                "trigger": "跌破即卖",
+            })
+
     return {
-        "status": "degraded",
-        "source": "mock（手工占位，未接真实账户）",
-        "as_of": f"{AS_OF} 15:35",
-        "note": "持仓为示例数据，可在设置中导入后再看真实盈亏",
+        "status": "ok",
+        "source": "手动录入持仓（positions 表）+ 本地行情库",
+        "as_of": datetime.now().strftime("%Y-%m-%d"),
+        "note": "盈亏按最新收盘价计算；未扣交易税费",
         "data": {
             "summary": {
-                "total_pnl": 8420.5,
-                "total_pnl_pct": 4.21,
-                "today_pnl": -1230.0,
-                "match_score": 62,
+                "total_pnl": round(pnl, 2),
+                "total_pnl_pct": round(pnl / cost * 100, 2) if cost else 0,
+                "today_pnl": round(today, 2),
+                "match_score": None,
             },
-            "positions": [
-                {"code": "600519", "name": "贵州茅台", "cost": 1350.0, "price": 1410.27, "pnl_pct": 4.46, "weight": 32, "hot_board": "食品饮料"},
-                {"code": "002623", "name": "亚玛顿", "cost": 28.4, "price": 31.18, "pnl_pct": 9.79, "weight": 26, "hot_board": "光伏设备"},
-                {"code": "000858", "name": "五粮液", "cost": 148.0, "price": 139.5, "pnl_pct": -5.74, "weight": 24, "hot_board": "食品饮料"},
-                {"code": "600036", "name": "招商银行", "cost": 39.2, "price": 41.6, "pnl_pct": 6.12, "weight": 18, "hot_board": "银行"},
-            ],
-            "advices": [
-                {"code": "002623", "action": "reduce", "reason": "已 4 连板且光伏居净流入首位，兑现一半", "trigger": "明日冲高不封板即减"},
-                {"code": "600519", "action": "hold", "reason": "板块不在流入前列，但成本低，不主动加仓", "trigger": "跌破 1350 减半"},
-                {"code": "000858", "action": "watch", "reason": "亏损中，等待板块资金回流再补", "trigger": "食品饮料进入净流入前三"},
-                {"code": "600036", "action": "hold", "reason": "防御属性，指数弱时抗跌", "trigger": "跌破 39.2 止损"},
-            ],
+            "positions": positions,
+            "advices": advices[:3],
         },
     }
 

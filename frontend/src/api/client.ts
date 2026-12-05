@@ -253,7 +253,13 @@ export interface Position {
 }
 
 export interface PortfolioData {
-  summary: { total_pnl: number; total_pnl_pct: number; today_pnl: number; match_score: number }
+  summary: {
+    total_pnl: number
+    total_pnl_pct: number
+    today_pnl: number
+    //: 热点匹配需要板块热度数据，未接入时为 null，页面显示「—」
+    match_score: number | null
+  }
   positions: Position[]
   advices: Array<{ code: string; action: string; reason: string; trigger: string }>
 }
@@ -533,6 +539,80 @@ export interface StrategyRunSummary {
   created_at: string | null
 }
 
+// ------------------------------------------------------------------ 持仓
+export interface Holding {
+  position_id: string
+  stock_code: string
+  stock_name: string
+  status: 'holding' | 'closed'
+  open_date: string
+  avg_cost: number
+  quantity: number
+  initial_quantity: number
+  realized_pnl: number
+  stop_loss: number | null
+  target_price: number | null
+  note: string
+  close_date: string | null
+  created_at: string | null
+  price: number | null
+  prev_close: number | null
+  price_date: string | null
+  cost_value: number
+  market_value: number | null
+  pnl: number | null
+  pnl_pct: number | null
+  today_pnl: number | null
+  to_stop_pct: number | null
+}
+
+export interface PositionsSummary {
+  holding_count: number
+  closed_count: number
+  market_value: number
+  cost_value: number
+  unrealized_pnl: number
+  unrealized_pct: number | null
+  today_pnl: number
+  realized_pnl: number
+  closed_win_rate: number | null
+}
+
+export interface PositionsResponse {
+  items: Holding[]
+  summary: PositionsSummary
+}
+
+export interface PositionTrade {
+  trade_id: string
+  side: 'buy' | 'sell'
+  trade_date: string
+  price: number
+  quantity: number
+  fee: number
+  note: string
+}
+
+export interface CreatePositionPayload {
+  stock_code: string
+  stock_name?: string
+  quantity: number
+  price: number
+  open_date: string
+  stop_loss?: number | null
+  target_price?: number | null
+  fee?: number
+  note?: string
+}
+
+export interface TradePayload {
+  quantity: number
+  price: number
+  trade_date: string
+  fee?: number
+  note?: string
+}
+
 // ---------------------------------------------------------------- 策略信号
 export interface StrategySignal {
   trade_date: string
@@ -665,6 +745,17 @@ export const api = {
     return get<ErMaiReview>(`/er-mai/review${s ? `?${s}` : ''}`)
   },
   erMaiHealth: () => get<ErMaiHealth>('/er-mai/health'),
+
+  // ---- 持仓
+  positions: (status: 'all' | 'holding' | 'closed' = 'all') =>
+    get<PositionsResponse>(`/positions?status=${status}`),
+  createPosition: (body: CreatePositionPayload) => post<{ position_id: string }>('/positions', body),
+  updatePosition: (id: string, body: Record<string, unknown>) =>
+    put<Holding>(`/positions/${id}`, body),
+  buyPosition: (id: string, body: TradePayload) => post<Holding>(`/positions/${id}/buy`, body),
+  sellPosition: (id: string, body: TradePayload) => post<Holding>(`/positions/${id}/sell`, body),
+  positionTrades: (id: string) => get<PositionTrade[]>(`/positions/${id}/trades`),
+  deletePosition: (id: string) => del<{ deleted: string }>(`/positions/${id}`),
 
   // ---- 策略回测
   strategyPresets: () => get<StrategyPreset[]>('/strategies/presets'),

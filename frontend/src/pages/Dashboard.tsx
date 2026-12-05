@@ -551,7 +551,12 @@ function Portfolio({ module }: { module: DashboardModule<PortfolioData> }) {
           />
         </Col>
         <Col span={8}>
-          <Statistic title="热点匹配" value={s.match_score} suffix="/ 100" valueStyle={{ fontSize: 20 }} />
+          <Statistic
+              title="热点匹配"
+              value={s.match_score ?? '—'}
+              suffix={s.match_score == null ? '' : '/ 100'}
+              valueStyle={{ fontSize: 20 }}
+            />
         </Col>
       </Row>
 

@@ -10,6 +10,7 @@ import Dashboard from './pages/Dashboard'
 import Signals from './pages/Signals'
 import ErMai from './pages/ErMai'
 import Strategies from './pages/Strategies'
+import Positions from './pages/Positions'
 import Runs from './pages/Runs'
 import Reviews from './pages/Reviews'
 import Agents from './pages/Agents'
@@ -34,6 +35,7 @@ createRoot(document.getElementById('root')!).render(
               <Route path="signals" element={<Signals />} />
               <Route path="ermai" element={<ErMai />} />
               <Route path="strategies" element={<Strategies />} />
+              <Route path="positions" element={<Positions />} />
               <Route path="agents" element={<Agents />} />
               <Route path="settings" element={<Navigate to="/settings/providers" replace />} />
               <Route path="settings/providers" element={<Providers />} />

@@ -1,0 +1,535 @@
+import { useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  Alert,
+  Button,
+  Card,
+  DatePicker,
+  Drawer,
+  Form,
+  Input,
+  InputNumber,
+  Modal,
+  Popconfirm,
+  Space,
+  Statistic,
+  Table,
+  Tabs,
+  Tag,
+  Typography,
+  message,
+} from 'antd'
+import dayjs, { type Dayjs } from 'dayjs'
+import { PlusOutlined, SwapOutlined } from '@ant-design/icons'
+
+import { api, type Holding, type PositionTrade } from '../api/client'
+
+const { Text } = Typography
+const UP = '#f5222d'
+const DOWN = '#52c41a'
+
+const money = (v: number | null | undefined) =>
+  v == null ? '—' : `${v >= 0 ? '' : '-'}¥${Math.abs(v).toLocaleString(undefined, { maximumFractionDigits: 0 })}`
+const pct = (v: number | null | undefined) => (v == null ? '—' : `${v >= 0 ? '+' : ''}${v.toFixed(2)}%`)
+const color = (v: number | null | undefined) => (v == null ? undefined : v >= 0 ? UP : DOWN)
+
+export default function Positions() {
+  const qc = useQueryClient()
+  const [createOpen, setCreateOpen] = useState(false)
+  const [tradeTarget, setTradeTarget] = useState<{ pos: Holding; side: 'buy' | 'sell' } | null>(null)
+  const [editTarget, setEditTarget] = useState<Holding | null>(null)
+  const [tradesOf, setTradesOf] = useState<Holding | null>(null)
+
+  const [createForm] = Form.useForm()
+  const [tradeForm] = Form.useForm()
+  const [editForm] = Form.useForm()
+
+  const { data, isLoading } = useQuery({ queryKey: ['positions'], queryFn: () => api.positions('all') })
+  const trades = useQuery({
+    queryKey: ['position-trades', tradesOf?.position_id],
+    queryFn: () => api.positionTrades(tradesOf!.position_id),
+    enabled: Boolean(tradesOf),
+  })
+
+  const refresh = () => qc.invalidateQueries({ queryKey: ['positions'] })
+
+  const create = useMutation({
+    mutationFn: api.createPosition,
+    onSuccess: () => {
+      refresh()
+      setCreateOpen(false)
+      createForm.resetFields()
+      message.success('持仓已添加')
+    },
+    onError: (e: Error) => message.error(`添加失败：${e.message}`),
+  })
+
+  const trade = useMutation({
+    mutationFn: (args: { id: string; side: 'buy' | 'sell'; body: Parameters<typeof api.buyPosition>[1] }) =>
+      args.side === 'buy' ? api.buyPosition(args.id, args.body) : api.sellPosition(args.id, args.body),
+    onSuccess: (_d, v) => {
+      refresh()
+      setTradeTarget(null)
+      tradeForm.resetFields()
+      message.success(v.side === 'buy' ? '加仓成功' : '卖出成功')
+    },
+    onError: (e: Error) => message.error(`操作失败：${e.message}`),
+  })
+
+  const update = useMutation({
+    mutationFn: (args: { id: string; body: Record<string, unknown> }) =>
+      api.updatePosition(args.id, args.body),
+    onSuccess: () => {
+      refresh()
+      setEditTarget(null)
+      message.success('已更新')
+    },
+  })
+
+  const remove = useMutation({
+    mutationFn: api.deletePosition,
+    onSuccess: () => {
+      refresh()
+      message.success('已删除')
+    },
+  })
+
+  const holding = (data?.items ?? []).filter((p) => p.status === 'holding')
+  const closed = (data?.items ?? []).filter((p) => p.status === 'closed')
+  const s = data?.summary
+
+  const openTrade = (pos: Holding, side: 'buy' | 'sell') => {
+    setTradeTarget({ pos, side })
+    tradeForm.setFieldsValue({
+      quantity: side === 'sell' ? pos.quantity : 100,
+      price: pos.price ?? undefined,
+      trade_date: dayjs(),
+      fee: 0,
+    })
+  }
+
+  const openEdit = (pos: Holding) => {
+    setEditTarget(pos)
+    editForm.setFieldsValue({
+      stop_loss: pos.stop_loss ?? undefined,
+      target_price: pos.target_price ?? undefined,
+      note: pos.note,
+    })
+  }
+
+  const holdingColumns = [
+    {
+      title: '标的',
+      width: 150,
+      render: (_: unknown, r: Holding) => (
+        <div>
+          <Text strong>{r.stock_name || r.stock_code}</Text>
+          <div>
+            <Text type="secondary" style={{ fontSize: 11 }}>
+              {r.stock_code} · {r.open_date} 建仓
+            </Text>
+          </div>
+        </div>
+      ),
+    },
+    {
+      title: '成本 / 现价',
+      width: 120,
+      render: (_: unknown, r: Holding) => (
+        <div>
+          <div>{r.avg_cost.toFixed(2)}</div>
+          <Text type="secondary" style={{ fontSize: 11 }}>
+            {r.price == null ? '无行情' : r.price.toFixed(2)}
+          </Text>
+        </div>
+      ),
+    },
+    { title: '数量', dataIndex: 'quantity', width: 80 },
+    {
+      title: '浮动盈亏',
+      width: 140,
+      render: (_: unknown, r: Holding) => (
+        <div>
+          <div style={{ color: color(r.pnl) }}>{money(r.pnl)}</div>
+          <Text style={{ fontSize: 11, color: color(r.pnl_pct) }}>{pct(r.pnl_pct)}</Text>
+        </div>
+      ),
+    },
+    {
+      title: '市值',
+      width: 110,
+      render: (_: unknown, r: Holding) => money(r.market_value),
+    },
+    {
+      title: '止损',
+      width: 110,
+      render: (_: unknown, r: Holding) =>
+        r.stop_loss == null ? (
+          <Text type="secondary">未设</Text>
+        ) : (
+          <div>
+            <div>{r.stop_loss.toFixed(2)}</div>
+            <Text
+              style={{ fontSize: 11 }}
+              type={r.to_stop_pct != null && r.to_stop_pct < 3 ? 'danger' : 'secondary'}
+            >
+              距 {pct(r.to_stop_pct)}
+            </Text>
+          </div>
+        ),
+    },
+    {
+      title: '操作',
+      width: 190,
+      render: (_: unknown, r: Holding) => (
+        <Space size={4}>
+          <Button size="small" type="link" onClick={() => openTrade(r, 'sell')}>
+            卖出
+          </Button>
+          <Button size="small" type="link" onClick={() => openTrade(r, 'buy')}>
+            加仓
+          </Button>
+          <Button size="small" type="link" onClick={() => openEdit(r)}>
+            编辑
+          </Button>
+          <Popconfirm
+            title="删除这条持仓（流水一并删除）？"
+            description="正常卖出请用「卖出」，不要删除"
+            onConfirm={() => remove.mutate(r.position_id)}
+          >
+            <Button size="small" type="link" danger>
+              删除
+            </Button>
+          </Popconfirm>
+        </Space>
+      ),
+    },
+  ]
+
+  const closedColumns = [
+    {
+      title: '标的',
+      width: 150,
+      render: (_: unknown, r: Holding) => (
+        <div>
+          <Text strong>{r.stock_name || r.stock_code}</Text>
+          <div>
+            <Text type="secondary" style={{ fontSize: 11 }}>
+              {r.stock_code}
+            </Text>
+          </div>
+        </div>
+      ),
+    },
+    {
+      title: '持有区间',
+      width: 170,
+      render: (_: unknown, r: Holding) => (
+        <Text style={{ fontSize: 12 }}>
+          {r.open_date} → {r.close_date ?? '—'}
+        </Text>
+      ),
+    },
+    { title: '成本', dataIndex: 'avg_cost', width: 90, render: (v: number) => v.toFixed(2) },
+    { title: '数量', dataIndex: 'initial_quantity', width: 80 },
+    {
+      title: '已实现盈亏',
+      width: 140,
+      render: (_: unknown, r: Holding) => (
+        <Text strong style={{ color: color(r.realized_pnl) }}>
+          {money(r.realized_pnl)}
+        </Text>
+      ),
+    },
+    {
+      title: '收益率',
+      width: 90,
+      render: (_: unknown, r: Holding) => {
+        const base = r.avg_cost * r.initial_quantity
+        const rate = base ? (r.realized_pnl / base) * 100 : null
+        return <Text style={{ color: color(rate) }}>{pct(rate)}</Text>
+      },
+    },
+    { title: '备注', dataIndex: 'note', render: (v: string) => <Text type="secondary">{v || '—'}</Text> },
+    {
+      title: '操作',
+      width: 80,
+      render: (_: unknown, r: Holding) => (
+        <Button size="small" type="link" onClick={() => setTradesOf(r)}>
+          流水
+        </Button>
+      ),
+    },
+  ]
+
+  const tradeModal = tradeTarget && (
+    <Modal
+      title={`${tradeTarget.side === 'buy' ? '加仓' : '卖出'}：${tradeTarget.pos.stock_name}`}
+      open={Boolean(tradeTarget)}
+      onCancel={() => setTradeTarget(null)}
+      onOk={() => tradeForm.submit()}
+      confirmLoading={trade.isPending}
+      okText={tradeTarget.side === 'buy' ? '确认加仓' : '确认卖出'}
+    >
+      <Alert
+        type="info"
+        showIcon
+        style={{ marginBottom: 12 }}
+        message={
+          tradeTarget.side === 'sell'
+            ? `当前持仓 ${tradeTarget.pos.quantity} 股，均价 ${tradeTarget.pos.avg_cost.toFixed(2)}。可部分卖出，卖完自动转为已清仓。`
+            : `当前持仓 ${tradeTarget.pos.quantity} 股，均价 ${tradeTarget.pos.avg_cost.toFixed(2)}。`
+        }
+      />
+      <Form
+        form={tradeForm}
+        layout="vertical"
+        onFinish={(v) =>
+          trade.mutate({
+            id: tradeTarget.pos.position_id,
+            side: tradeTarget.side,
+            body: {
+              quantity: v.quantity,
+              price: v.price,
+              trade_date: (v.trade_date as Dayjs).format('YYYY-MM-DD'),
+              fee: v.fee ?? 0,
+              note: v.note ?? '',
+            },
+          })
+        }
+      >
+        <Space size={12} style={{ width: '100%' }}>
+          <Form.Item name="quantity" label="数量（股）" rules={[{ required: true }]} style={{ flex: 1 }}>
+            <InputNumber min={1} max={tradeTarget.side === 'sell' ? tradeTarget.pos.quantity : undefined} style={{ width: '100%' }} />
+          </Form.Item>
+          <Form.Item name="price" label="成交价" rules={[{ required: true }]} style={{ flex: 1 }}>
+            <InputNumber min={0.01} step={0.01} style={{ width: '100%' }} />
+          </Form.Item>
+        </Space>
+        <Space size={12} style={{ width: '100%' }}>
+          <Form.Item name="trade_date" label="成交日期" rules={[{ required: true }]} style={{ flex: 1 }}>
+            <DatePicker style={{ width: '100%' }} />
+          </Form.Item>
+          <Form.Item name="fee" label="手续费" style={{ flex: 1 }}>
+            <InputNumber min={0} step={0.01} style={{ width: '100%' }} />
+          </Form.Item>
+        </Space>
+        <Form.Item name="note" label="备注">
+          <Input placeholder="可选" />
+        </Form.Item>
+      </Form>
+    </Modal>
+  )
+
+  return (
+    <Space direction="vertical" size={16} style={{ width: '100%' }}>
+      <Card size="small">
+        <Space size={40} wrap>
+          <Statistic title="持仓市值" value={s?.market_value ?? 0} precision={0} prefix="¥" />
+          <Statistic
+            title="浮动盈亏"
+            value={s?.unrealized_pnl ?? 0}
+            precision={0}
+            prefix="¥"
+            valueStyle={{ color: color(s?.unrealized_pnl) }}
+          />
+          <Statistic
+            title="今日盈亏"
+            value={s?.today_pnl ?? 0}
+            precision={0}
+            prefix="¥"
+            valueStyle={{ color: color(s?.today_pnl) }}
+          />
+          <Statistic
+            title="已实现盈亏"
+            value={s?.realized_pnl ?? 0}
+            precision={0}
+            prefix="¥"
+            valueStyle={{ color: color(s?.realized_pnl) }}
+          />
+          <Statistic
+            title="清仓胜率"
+            value={s?.closed_win_rate == null ? '—' : `${s.closed_win_rate.toFixed(1)}%`}
+            valueStyle={{ fontSize: 20 }}
+          />
+          <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>
+            添加持仓
+          </Button>
+        </Space>
+      </Card>
+
+      <Card size="small">
+        <Tabs
+          items={[
+            {
+              key: 'holding',
+              label: `当前持仓（${holding.length}）`,
+              children: (
+                <Table<Holding>
+                  rowKey="position_id"
+                  size="small"
+                  loading={isLoading}
+                  dataSource={holding}
+                  columns={holdingColumns}
+                  pagination={false}
+                  locale={{ emptyText: '还没有持仓，点右上角「添加持仓」录入' }}
+                />
+              ),
+            },
+            {
+              key: 'closed',
+              label: `已清仓（${closed.length}）`,
+              children: (
+                <Table<Holding>
+                  rowKey="position_id"
+                  size="small"
+                  loading={isLoading}
+                  dataSource={closed}
+                  columns={closedColumns}
+                  pagination={{ pageSize: 10, showSizeChanger: false }}
+                  locale={{ emptyText: '还没有清仓记录' }}
+                />
+              ),
+            },
+          ]}
+        />
+      </Card>
+
+      <Modal
+        title="添加持仓"
+        open={createOpen}
+        onCancel={() => setCreateOpen(false)}
+        onOk={() => createForm.submit()}
+        confirmLoading={create.isPending}
+      >
+        <Form
+          form={createForm}
+          layout="vertical"
+          initialValues={{ quantity: 100, open_date: dayjs() }}
+          onFinish={(v) =>
+            create.mutate({
+              stock_code: String(v.stock_code).trim(),
+              stock_name: v.stock_name ?? '',
+              quantity: v.quantity,
+              price: v.price,
+              open_date: (v.open_date as Dayjs).format('YYYY-MM-DD'),
+              stop_loss: v.stop_loss ?? null,
+              target_price: v.target_price ?? null,
+              fee: v.fee ?? 0,
+              note: v.note ?? '',
+            })
+          }
+        >
+          <Space size={12} style={{ width: '100%' }}>
+            <Form.Item
+              name="stock_code"
+              label="股票代码"
+              rules={[{ required: true, pattern: /^\d{6}$/, message: '6 位数字' }]}
+              style={{ flex: 1 }}
+            >
+              <Input placeholder="600519" maxLength={6} />
+            </Form.Item>
+            <Form.Item name="stock_name" label="名称（留空自动补）" style={{ flex: 1 }}>
+              <Input placeholder="贵州茅台" />
+            </Form.Item>
+          </Space>
+          <Space size={12} style={{ width: '100%' }}>
+            <Form.Item name="quantity" label="数量（股）" rules={[{ required: true }]} style={{ flex: 1 }}>
+              <InputNumber min={1} style={{ width: '100%' }} />
+            </Form.Item>
+            <Form.Item name="price" label="成本价" rules={[{ required: true }]} style={{ flex: 1 }}>
+              <InputNumber min={0.01} step={0.01} style={{ width: '100%' }} />
+            </Form.Item>
+          </Space>
+          <Space size={12} style={{ width: '100%' }}>
+            <Form.Item name="open_date" label="建仓日期" rules={[{ required: true }]} style={{ flex: 1 }}>
+              <DatePicker style={{ width: '100%' }} />
+            </Form.Item>
+            <Form.Item name="fee" label="手续费" style={{ flex: 1 }}>
+              <InputNumber min={0} step={0.01} style={{ width: '100%' }} />
+            </Form.Item>
+          </Space>
+          <Space size={12} style={{ width: '100%' }}>
+            <Form.Item name="stop_loss" label="止损价" style={{ flex: 1 }}>
+              <InputNumber min={0} step={0.01} style={{ width: '100%' }} />
+            </Form.Item>
+            <Form.Item name="target_price" label="目标价" style={{ flex: 1 }}>
+              <InputNumber min={0} step={0.01} style={{ width: '100%' }} />
+            </Form.Item>
+          </Space>
+          <Form.Item name="note" label="备注">
+            <Input placeholder="可选，例如买入理由" />
+          </Form.Item>
+        </Form>
+      </Modal>
+
+      <Modal
+        title="编辑持仓"
+        open={Boolean(editTarget)}
+        onCancel={() => setEditTarget(null)}
+        onOk={() => editForm.submit()}
+        confirmLoading={update.isPending}
+      >
+        <Form
+          form={editForm}
+          layout="vertical"
+          onFinish={(v) =>
+            editTarget &&
+            update.mutate({
+              id: editTarget.position_id,
+              body: { stop_loss: v.stop_loss, target_price: v.target_price, note: v.note },
+            })
+          }
+        >
+          <Space size={12} style={{ width: '100%' }}>
+            <Form.Item name="stop_loss" label="止损价" style={{ flex: 1 }}>
+              <InputNumber min={0} step={0.01} style={{ width: '100%' }} />
+            </Form.Item>
+            <Form.Item name="target_price" label="目标价" style={{ flex: 1 }}>
+              <InputNumber min={0} step={0.01} style={{ width: '100%' }} />
+            </Form.Item>
+          </Space>
+          <Form.Item name="note" label="备注">
+            <Input />
+          </Form.Item>
+        </Form>
+      </Modal>
+
+      {tradeModal}
+
+      <Drawer
+        title={tradesOf ? `交易流水：${tradesOf.stock_name}` : '交易流水'}
+        open={Boolean(tradesOf)}
+        onClose={() => setTradesOf(null)}
+        width={420}
+      >
+        <Table<PositionTrade>
+          rowKey="trade_id"
+          size="small"
+          loading={trades.isLoading}
+          dataSource={trades.data ?? []}
+          pagination={false}
+          columns={[
+            { title: '日期', dataIndex: 'trade_date', width: 100 },
+            {
+              title: '方向',
+              dataIndex: 'side',
+              width: 70,
+              render: (v: string) =>
+                v === 'buy' ? <Tag color="red">买</Tag> : <Tag color="green">卖</Tag>,
+            },
+            { title: '价格', dataIndex: 'price', width: 80 },
+            { title: '数量', dataIndex: 'quantity', width: 70 },
+            { title: '费用', dataIndex: 'fee', width: 60 },
+            { title: '备注', dataIndex: 'note' },
+          ]}
+        />
+        <div style={{ marginTop: 12 }}>
+          <Text type="secondary" style={{ fontSize: 12 }}>
+            <SwapOutlined /> 持仓的均价与已实现盈亏都由这些流水计算得出。
+          </Text>
+        </div>
+      </Drawer>
+    </Space>
+  )
+}

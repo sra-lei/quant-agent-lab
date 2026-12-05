@@ -8,6 +8,7 @@ import {
   RobotOutlined,
   SettingOutlined,
   StockOutlined,
+  WalletOutlined,
 } from '@ant-design/icons'
 import { Link, Outlet, useLocation } from 'react-router-dom'
 
@@ -18,6 +19,7 @@ const items = [
   { key: '/signals', icon: <FundOutlined />, label: <Link to="/signals">信号</Link> },
   { key: '/ermai', icon: <StockOutlined />, label: <Link to="/ermai">二买信号</Link> },
   { key: '/strategies', icon: <ExperimentOutlined />, label: <Link to="/strategies">策略</Link> },
+  { key: '/positions', icon: <WalletOutlined />, label: <Link to="/positions">持仓</Link> },
   { key: '/agents', icon: <RobotOutlined />, label: <Link to="/agents">智能体</Link> },
   { key: '/reports', icon: <FileTextOutlined />, label: <Link to="/reports">报告</Link> },
   {
