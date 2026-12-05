@@ -63,6 +63,9 @@ def save_report(
 
     if not content:
         return None
+    # 兜底：正文超过 12 万字多半是工具日志误存，截断并标注
+    if len(content) > 120_000:
+        content = content[:120_000] + "\n\n…（内容超过 12 万字，已截断）"
 
     row = AgentReport(
         report_id=_new_report_id(),

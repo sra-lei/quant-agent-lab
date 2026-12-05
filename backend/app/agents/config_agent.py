@@ -130,8 +130,27 @@ def run_config_agent(
             batch.append({"tool": key, "args": call.arguments, "result": output})
 
         tool_trace.extend(batch)
-        transcript += "\n\n## 工具执行结果\n" + json.dumps(batch, ensure_ascii=False, indent=2)[:6000]
+
+        # 逐个工具单独限长：整批切 [:6000] 会把后面的工具结果整体丢掉
+        parts: list[str] = []
+        for item in batch:
+            s = json.dumps(item, ensure_ascii=False, indent=2)
+            if len(s) > 2500:
+                s = s[:2500] + "\n…（该结果过长已截断）"
+            parts.append(s)
+        transcript += "\n\n## 工具执行结果\n" + "\n\n".join(parts)
         transcript += "\n\n请基于以上工具结果给出最终答案。"
+
+    # 工具轮次耗尽但模型一直在调工具：强制一次不带工具的收尾调用。
+    # 否则 output 会退化成 tool_trace，报告页存成几百 KB 的调用日志而不是正文。
+    if not text and tool_trace:
+        final = llm.complete(
+            system="你是投研 Agent。工具调用已结束，现在必须直接输出最终报告，不要再请求工具。",
+            user=transcript + "\n\n工具轮次已用完。请基于以上结果，按输出模板写出最终报告。",
+            tools=None,
+        )
+        text = final.text or ""
+        tokens += final.tokens
 
     output_format = config.get("output_format") or {}
     parsed: Any = None

@@ -316,9 +316,20 @@ def _fuyao_limit_stats(_ctx: ToolContext, args: dict[str, Any]) -> dict:
     from app.repo import fuyao
 
     try:
-        return {"stat": fuyao.limit_up_statistics(_fuyao_date_ms(args))}
+        stat = fuyao.limit_up_statistics(_fuyao_date_ms(args))
     except fuyao.FuyaoError as exc:
         return {"error": str(exc)}
+
+    out: dict[str, Any] = {"stat": stat}
+    req = str(args.get("date") or "").strip()
+    got = str(stat.get("trade_date") or "")
+    if req and got and req != got:
+        # 该接口忽略日期参数，永远返回最新交易日；不说明会被误当成历史数据
+        out["warning"] = (
+            f"limit-up-statistics 只返回最新交易日快照：请求 {req}，实际返回 {got}。"
+            f"需要历史涨停/跌停家数请改用 limit_up_pool / limit_down_pool（这两个支持指定日期）。"
+        )
+    return out
 
 
 def _fuyao_limit_up_pool(_ctx: ToolContext, args: dict[str, Any]) -> dict:
@@ -330,8 +341,22 @@ def _fuyao_limit_up_pool(_ctx: ToolContext, args: dict[str, Any]) -> dict:
     except fuyao.FuyaoError as exc:
         return {"error": str(exc)}
     items = data.get("item") or []
+
+    # 服务端先做题材聚合与连板分布：模型不需要逐行读完 39 条也能拿到结构
+    from collections import Counter
+
+    themes: Counter[str] = Counter()
+    for r in items:
+        for tag in [x.strip() for x in str(r.get("limit_up_reason") or "").split("+") if x.strip()]:
+            themes[tag] += 1
+    boards: Counter[int] = Counter()
+    for r in items:
+        boards[int(r.get("continue_day_cnt") or 1)] += 1
+
     return {
         "total": (data.get("pagination") or {}).get("total"),
+        "themes": [{"theme": t, "count": n} for t, n in themes.most_common(10)],
+        "board_dist": {f"{k}板": v for k, v in sorted(boards.items(), reverse=True)},
         "items": [
             {
                 "code": r.get("ticker"), "name": r.get("name"),
@@ -343,7 +368,7 @@ def _fuyao_limit_up_pool(_ctx: ToolContext, args: dict[str, Any]) -> dict:
                 "seal_money": r.get("seal_money"),
                 "open_times": r.get("open_times"),
             }
-            for r in items
+            for r in items[:20]        # 只回前 20 条，其余靠 themes/board_dist
         ],
     }
 
@@ -363,14 +388,14 @@ def _fuyao_limit_down_pool(_ctx: ToolContext, args: dict[str, Any]) -> dict:
             {"code": r.get("ticker"), "name": r.get("name"),
              "change_pct": r.get("price_change_ratio_pct"),
              "turnover_ratio": r.get("turnover_ratio_pct")}
-            for r in (down.get("item") or [])
+            for r in (down.get("item") or [])[:15]
         ],
         "limit_break_total": (broke.get("pagination") or {}).get("total"),
         "limit_break": [
             {"code": r.get("ticker"), "name": r.get("name"),
              "change_pct": r.get("price_change_ratio_pct"),
              "open_times": r.get("open_times")}
-            for r in (broke.get("item") or [])
+            for r in (broke.get("item") or [])[:15]
         ],
     }
 
@@ -406,7 +431,7 @@ def _fuyao_dragon_tiger(_ctx: ToolContext, args: dict[str, Any]) -> dict:
         data = fuyao.dragon_tiger_list(board_type=board_type, size=size)
     except fuyao.FuyaoError as exc:
         return {"error": str(exc)}
-    stocks = (data.get("stock_items") or [])[:size]
+    stocks = (data.get("stock_items") or [])[:20]
     return {
         "trade_date": data.get("trade_date"),
         "count": data.get("count"),
