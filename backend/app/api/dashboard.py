@@ -138,69 +138,163 @@ def _sentiment() -> dict[str, Any]:
 
 
 def _opportunity() -> dict[str, Any]:
+    """机会雷达：五个维度与行业推荐全部由行情库计算。"""
+    try:
+        s = market.snapshot()
+        opp = s.get("opportunity") or {}
+    except Exception as exc:  # noqa: BLE001
+        return {
+            "status": "degraded",
+            "source": "本地库（em_stock_1d_kdata + 申万行业）",
+            "as_of": AS_OF,
+            "note": f"行情库读取失败：{type(exc).__name__}: {exc}",
+            "data": None,
+        }
+
+    if not opp.get("axes"):
+        return {
+            "status": "degraded",
+            "source": "本地库（em_stock_1d_kdata + 申万行业）",
+            "as_of": s.get("as_of_date", AS_OF),
+            "note": f"行业聚合失败：{opp.get('error') or '数据不足'}",
+            "data": None,
+        }
+
     return {
-        "status": "degraded",
-        "source": "mock（板块维度待接）",
-        "as_of": AS_OF,
-        "note": "板块热度数据未接入，雷达值为示例",
+        "status": "ok",
+        "source": "本地库（行情 + 申万一级行业 31 个）",
+        "as_of": s["as_of_date"],
+        "note": "资金强度用成交额代理（无资金流数据）；推荐按涨停家数优先排序",
         "data": {
-            "axes": ["题材热度", "资金强度", "赚钱效应", "持续性", "拥挤度"],
-            "today": [72, 41, 38, 55, 66],
-            "ma5": [65, 58, 62, 60, 48],
-            "picks": [
-                {"direction": "低位首板确认", "conviction": 0.72, "reason": "高位断层，资金转向低位补涨"},
-                {"direction": "光伏设备", "conviction": 0.61, "reason": "净流入连续 3 日居前"},
-                {"direction": "回避高位 4 板以上", "conviction": 0.68, "reason": "高位股次日平均 -6.2%"},
-            ],
+            "axes": ["题材热度", "量能强度", "赚钱效应", "持续性", "拥挤度"],
+            "today": opp["axes"],
+            "ma5": opp["axes_ma5"],
+            "picks": opp["picks"],
         },
     }
 
 
 def _risks() -> dict[str, Any]:
-    return {
-        "status": "degraded",
-        "source": "mock（规则引擎待写）",
-        "as_of": f"{AS_OF} 15:35",
-        "note": "预警条目为示例，规则引擎尚未实现",
-        "data": {
-            "items": [
-                {
-                    "level": "high",
-                    "title": "高位股进入亏钱效应",
-                    "evidence": "5 板以上个股次日平均 -6.2%，连续 2 日",
-                    "source": "规则:连板断层",
-                    "time": f"{AS_OF} 15:05",
-                },
-                {
-                    "level": "high",
-                    "title": "封板率跌破 50%",
-                    "evidence": "37 涨停 / 42 炸板 = 46.8%",
-                    "source": "zvt",
-                    "time": f"{AS_OF} 15:05",
-                },
-                {
-                    "level": "medium",
-                    "title": "涨停家数单日腰斩",
-                    "evidence": "82 → 37，跌幅 55%",
-                    "source": "zvt",
-                    "time": f"{AS_OF} 15:05",
-                },
-                {
-                    "level": "medium",
-                    "title": "指数缩量下跌",
-                    "evidence": "成交额 1.60 万亿，较前日 -11.3%",
-                    "source": "zvt",
-                    "time": f"{AS_OF} 15:05",
-                },
-                {
-                    "level": "low",
-                    "title": "面王回撤 17.56%",
-                    "evidence": "华阳智能 301502 冲高回落",
-                    "source": "zvt",
-                    "time": f"{AS_OF} 15:02",
-                },
+    """风险预警：全部由本地行情库 + 持仓实时计算，没有命中就返回空列表。"""
+    try:
+        s = market.snapshot()
+    except Exception as exc:  # noqa: BLE001
+        return {
+            "status": "degraded",
+            "source": "本地库（em_stock_1d_kdata）",
+            "as_of": AS_OF,
+            "note": f"行情库读取失败：{type(exc).__name__}: {exc}",
+            "data": None,
+        }
+
+    t = s["today"]
+    detail = (s.get("opportunity") or {}).get("detail") or {}
+    stamp = f"{s['as_of_date']} 15:00"
+    items: list[dict[str, Any]] = []
+
+    if t["med"] <= -2:
+        items.append({
+            "level": "high",
+            "title": "全市场普跌",
+            "evidence": f"中位涨跌幅 {t['med']:+.2f}%，上涨 {t['up']} / 下跌 {t['down']}（共 {t['n']} 只）",
+            "source": "规则:市场宽度",
+            "time": stamp,
+        })
+
+    if t["prev_lu"] >= 20 and t["lu"] < t["prev_lu"] * 0.5:
+        items.append({
+            "level": "high",
+            "title": "涨停家数腰斩",
+            "evidence": f"{t['prev_lu']} → {t['lu']} 家，降幅 {(1 - t['lu'] / t['prev_lu']) * 100:.0f}%",
+            "source": "规则:情绪退潮",
+            "time": stamp,
+        })
+
+    if t["ld"] >= 50:
+        items.append({
+            "level": "medium",
+            "title": "跌停家数偏高",
+            "evidence": f"今日跌停 {t['ld']} 家，涨停仅 {t['lu']} 家",
+            "source": "规则:恐慌程度",
+            "time": stamp,
+        })
+
+    promote = detail.get("promote")
+    if promote is not None and promote <= -3:
+        items.append({
+            "level": "medium",
+            "title": "涨停股次日亏钱效应",
+            "evidence": f"昨日涨停股今日平均 {promote:+.2f}%，接力无溢价",
+            "source": "规则:赚钱效应",
+            "time": stamp,
+        })
+
+    if t["idx"] <= 20 and t["delta"] < 0:
+        items.append({
+            "level": "medium",
+            "title": "情绪指数进入冰点",
+            "evidence": f"情绪指数 {t['idx']:.1f}（前日 {t['prev_idx']:.1f}），处于冰点且继续下行",
+            "source": "规则:情绪指数",
+            "time": stamp,
+        })
+
+    # ---- 持仓相关 ----
+    try:
+        with session_scope() as db:
+            rows = db.query(Position).filter(Position.status == "holding").all()
+            holdings = [
+                {"stock_code": r.stock_code, "stock_name": r.stock_name,
+                 "avg_cost": float(r.avg_cost or 0), "quantity": int(r.quantity or 0),
+                 "stop_loss": r.stop_loss, "note": r.note or ""}
+                for r in rows
             ]
-        },
+    except Exception:  # noqa: BLE001
+        holdings = []
+
+    if holdings:
+        quotes = positions_repo.prices([h["stock_code"] for h in holdings])
+        enriched = [positions_repo.enrich(h, quotes.get(h["stock_code"])) for h in holdings]
+        total_value = sum(e["market_value"] or 0 for e in enriched) or 1
+
+        for e in enriched:
+            name = e["stock_name"] or e["stock_code"]
+            if e["stop_loss"] and e["price"] is not None and e["price"] <= float(e["stop_loss"]):
+                items.append({
+                    "level": "high",
+                    "title": f"{name} 跌破止损",
+                    "evidence": f"现价 {e['price']:.3f} ≤ 止损 {float(e['stop_loss']):.3f}，浮亏 {e['pnl_pct']:+.2f}%",
+                    "source": "规则:持仓止损",
+                    "time": stamp,
+                })
+            elif e["to_stop_pct"] is not None and e["to_stop_pct"] < 3:
+                items.append({
+                    "level": "medium",
+                    "title": f"{name} 接近止损",
+                    "evidence": f"现价 {e['price']:.3f}，距止损 {float(e['stop_loss']):.3f} 仅 {e['to_stop_pct']:.2f}%",
+                    "source": "规则:持仓止损",
+                    "time": stamp,
+                })
+
+        for e in enriched:
+            weight = (e["market_value"] or 0) / total_value * 100
+            if weight >= 50:
+                items.append({
+                    "level": "low",
+                    "title": "持仓集中度过高",
+                    "evidence": f"{e['stock_name'] or e['stock_code']} 占持仓市值 {weight:.1f}%",
+                    "source": "规则:仓位分布",
+                    "time": stamp,
+                })
+
+    order = {"high": 0, "medium": 1, "low": 2}
+    items.sort(key=lambda x: order.get(x["level"], 3))
+
+    return {
+        "status": "ok",
+        "source": "本地行情库 + 持仓（规则引擎）",
+        "as_of": s["as_of_date"],
+        "note": "共 7 条规则：市场宽度/涨停腰斩/跌停家数/赚钱效应/情绪冰点/持仓止损/集中度",
+        "data": {"items": items},
     }
 
 

@@ -46,7 +46,7 @@ def _load(days: int = LOOKBACK_DAYS) -> pd.DataFrame:
         latest = conn.execute("SELECT MAX(timestamp) FROM stock_1d_kdata").fetchone()[0]
         start = (pd.Timestamp(latest) - pd.Timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S")
         df = pd.read_sql_query(
-            "SELECT code, timestamp, change_pct, close, volume FROM stock_1d_kdata "
+            "SELECT code, timestamp, change_pct, close, volume, turnover FROM stock_1d_kdata "
             "WHERE timestamp >= ? AND timestamp <= ?",
             conn, params=(start, latest),
         )
@@ -59,6 +59,27 @@ def _load(days: int = LOOKBACK_DAYS) -> pd.DataFrame:
     df["is_lu"] = df["change_pct"] >= df["lim"]
     df["is_ld"] = df["change_pct"] <= -df["lim"]
     return df
+
+
+def _industry_map() -> dict[str, str]:
+    """申万一级行业映射（code -> main_tag）。"""
+    path = os.path.expanduser("~/zvt-home/data/em/em_stock_meta.db")
+    try:
+        conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        try:
+            rows = conn.execute("SELECT code, main_tag FROM stock_industry").fetchall()
+            return {str(c): str(t) for c, t in rows if t}
+        finally:
+            conn.close()
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def _scale(v: float, lo: float, hi: float) -> float:
+    """把指标线性压到 0~100，超出范围截断。"""
+    if hi == lo:
+        return 50.0
+    return round(max(0.0, min(100.0, (v - lo) / (hi - lo) * 100)), 1)
 
 
 def _names(codes: list[str]) -> dict[str, str]:
@@ -94,6 +115,95 @@ def _streaks(df: pd.DataFrame) -> dict[str, int]:
         if n >= 2:
             out[str(code)] = n
     return out
+
+
+def _opportunity_ext(df: pd.DataFrame) -> dict[str, Any]:
+    """机会雷达：五个维度全部由行情库计算。
+
+    维度定义（均为全市场口径，非行业）：
+      * 题材热度 = 今日涨停数 / 近 20 日均值
+      * 量能强度 = 今日成交额 / 近 5 日均值      （没有资金流，用成交额代理，故不叫「资金强度」）
+      * 赚钱效应 = 昨日涨停股今日平均涨幅        （接力赚钱效应）
+      * 持续性   = 连板股数 / 涨停数
+      * 拥挤度   = 成交额前 3 行业占比           （越高越拥挤）
+    """
+    ind_map = _industry_map()
+    d = df.copy()
+    d["ind"] = d["code"].astype(str).map(ind_map)
+    d = d.sort_values(["code", "d"])
+    blk = (~d["is_lu"]).groupby(d["code"]).cumsum()
+    d["streak"] = d.groupby([d["code"], blk])["is_lu"].cumsum()
+
+    days = sorted(d["d"].unique())[-40:]
+    rows: list[dict[str, Any]] = []
+    prev_lu: list[str] | None = None
+    for day in days:
+        cur = d[d["d"] == day]
+        lu_n = int(cur["is_lu"].sum())
+        multi = int((cur["streak"] >= 2).sum())
+        amt = float(cur["turnover"].sum() or 0)
+        promote = float(cur.loc[cur["code"].isin(prev_lu), "change_pct"].mean()) if prev_lu else None
+        by_ind = cur.dropna(subset=["ind"]).groupby("ind")["turnover"].sum().sort_values(ascending=False)
+        total_amt = float(by_ind.sum()) or 1.0
+        conc = float(by_ind.head(3).sum()) / total_amt
+        rows.append({"d": day, "lu": lu_n, "multi": multi, "amt": amt,
+                     "promote": promote, "conc": conc})
+        prev_lu = cur.loc[cur["is_lu"], "code"].astype(str).tolist()
+
+    ext = pd.DataFrame(rows).set_index("d")
+    ext["lu_ratio"] = ext["lu"] / ext["lu"].rolling(20, min_periods=5).mean()
+    ext["amt_ratio"] = ext["amt"] / ext["amt"].shift(1).rolling(5, min_periods=3).mean()
+    ext["multi_ratio"] = ext["multi"] / ext["lu"].where(ext["lu"] > 0, 1)
+
+    def axes_of(r: pd.Series) -> list[float]:
+        return [
+            _scale(float(r["lu_ratio"]) if pd.notna(r["lu_ratio"]) else 1.0, 0.4, 2.0),
+            _scale(float(r["amt_ratio"]) if pd.notna(r["amt_ratio"]) else 1.0, 0.6, 1.6),
+            _scale(float(r["promote"]) if pd.notna(r["promote"]) else 0.0, -4.0, 4.0),
+            _scale(float(r["multi_ratio"]) if pd.notna(r["multi_ratio"]) else 0.0, 0.0, 0.35),
+            _scale(float(r["conc"]), 0.35, 0.75),
+        ]
+
+    today_axes = axes_of(ext.iloc[-1])
+    tail5 = ext.iloc[-6:-1] if len(ext) >= 6 else ext.iloc[:-1]
+    ma5 = [round(sum(axes_of(r)[i] for _, r in tail5.iterrows()) / max(len(tail5), 1), 1)
+           for i in range(5)]
+
+    # 行业机会：今日涨幅 + 涨停数 + 5 日强度
+    last_day = d["d"].max()
+    cur = d[d["d"] == last_day].dropna(subset=["ind"])
+    prev5 = d[d["d"].isin(sorted(d["d"].unique())[-6:-1])].dropna(subset=["ind"])
+    agg = cur.groupby("ind").agg(
+        n=("code", "count"), chg=("change_pct", "mean"), lu=("is_lu", "sum"),
+        amt=("turnover", "sum"),
+    )
+    agg5 = prev5.groupby("ind")["change_pct"].mean().rename("chg5")
+    agg = agg.join(agg5).fillna(0)
+    # 游资视角：涨停家数最能反映资金主攻方向，其次看 5 日强度，当日涨幅只作辅助。
+    # 没有涨停的行业不算「机会」。
+    cand = agg[agg["lu"] >= 2].copy()
+    if cand.empty:
+        cand = agg[agg["lu"] >= 1].copy()
+    cand["score"] = (
+        cand["lu"].rank(pct=True) * 0.50
+        + cand["chg5"].rank(pct=True) * 0.30
+        + cand["chg"].rank(pct=True) * 0.20
+    )
+    top = cand.sort_values("score", ascending=False).head(3)
+
+    picks = []
+    for ind, r in top.iterrows():
+        chg5_rank = int(agg["chg5"].rank(ascending=False)[ind])
+        lu_rank = int(agg["lu"].rank(ascending=False)[ind])
+        picks.append({
+            "direction": str(ind),
+            "conviction": round(float(r["score"]), 2),
+            "reason": (f"涨停 {int(r['lu'])} 家（第 {lu_rank}/{len(agg)}），"
+                       f"5 日强度第 {chg5_rank}/{len(agg)}，今日均涨 {r['chg']:+.2f}%"),
+        })
+
+    return {"axes": today_axes, "axes_ma5": ma5, "picks": picks,
+            "industry_count": int(len(agg)), "detail": ext.iloc[-1].to_dict()}
 
 
 def _sentiment_index(row: pd.Series) -> float:
@@ -211,6 +321,11 @@ def _compute() -> dict[str, Any]:
         {"label": "情绪指数", "value": f"{idx_today:.1f}", "change": f"{delta:+.1f}"},
     ]
 
+    try:
+        ext = _opportunity_ext(df)
+    except Exception as exc:  # noqa: BLE001
+        ext = {"axes": None, "axes_ma5": None, "picks": [], "error": f"{type(exc).__name__}: {exc}"}
+
     return {
         "as_of_date": str(g.index[-1]),
         "generated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
@@ -220,12 +335,14 @@ def _compute() -> dict[str, Any]:
             "n": int(last["n"]), "up": int(last["up"]), "down": int(last["down"]),
             "med": round(float(last["med"]), 2), "lu": int(last["lu"]), "ld": int(last["ld"]),
             "idx": idx_today, "prev_idx": idx_prev, "delta": delta,
+            "prev_lu": int(prev["lu"]), "prev_med": round(float(prev["med"]), 2),
         },
         "phase": phase,
         "trend_5d": trend_5d,
         "brief": _brief(last, idx_today, phase["label"]),
         "evidences": evidences,
         "extremes": extremes,
+        "opportunity": ext,
     }
 
 
