@@ -511,6 +511,13 @@ export interface StrategyRunResult {
   extra: Record<string, unknown>
 }
 
+export interface StrategyRunStart {
+  run_id: string
+  status: string
+  kind: string
+  label: string
+}
+
 export interface StrategyRunSummary {
   run_id: string
   kind: string
@@ -661,7 +668,8 @@ export const api = {
   // ---- 策略回测
   strategyPresets: () => get<StrategyPreset[]>('/strategies/presets'),
   runStrategy: (kind: string, params: Record<string, unknown> = {}, permutations = 20) =>
-    post<StrategyRunResult>('/strategies/run', { kind, params, permutations }),
+    post<StrategyRunStart>('/strategies/run', { kind, params, permutations }),
+  strategyRun: (runId: string) => get<StrategyRunSummary>(`/strategies/runs/${runId}`),
   strategyRuns: (kind?: string, limit = 30) =>
     get<StrategyRunSummary[]>(`/strategies/runs?limit=${limit}${kind ? `&kind=${kind}` : ''}`),
 
