@@ -75,6 +75,8 @@ function ModuleCard<T>({
   return (
     <Card
       size="small"
+      style={{ height: '100%', display: 'flex', flexDirection: 'column' }}
+      styles={{ body: { flex: 1, display: 'flex', flexDirection: 'column', padding: 12 } }}
       title={
         <Space size={8}>
           <Text type="secondary" style={{ fontSize: 12 }}>
@@ -109,7 +111,7 @@ function Panorama({ module }: { module: DashboardModule<PanoramaData> }) {
           <Text type="secondary" style={{ fontSize: 12 }}>
             战略要览
           </Text>
-          <Paragraph style={{ fontSize: 15, lineHeight: 1.75, marginTop: 6, marginBottom: 10 }}>
+          <Paragraph style={{ fontSize: 15, lineHeight: 1.75, marginTop: 8, marginBottom: 12 }}>
             {d.brief}
           </Paragraph>
           <Space size={6} wrap>
@@ -225,9 +227,9 @@ function Sentiment({ module }: { module: DashboardModule<SentimentData> }) {
   const d = module.data
   if (!d) return null
   return (
-    <ModuleCard index="03" title="情绪脉搏图" module={module}>
+    <ModuleCard index="02" title="情绪脉搏图" module={module}>
       <Sparkline module={module} />
-      <Row gutter={12} style={{ marginTop: 8 }}>
+      <Row gutter={12} style={{ marginTop: 12 }}>
         <Col span={12}>
           <Text type="secondary" style={{ fontSize: 12 }}>
             今日情绪 {d.series[d.series.length - 1]?.value} ｜ 20 日均值 {d.ma20}
@@ -239,7 +241,7 @@ function Sentiment({ module }: { module: DashboardModule<SentimentData> }) {
           </Text>
         </Col>
       </Row>
-      <Space direction="vertical" size={4} style={{ width: '100%', marginTop: 8 }}>
+      <Space direction="vertical" size={4} style={{ width: '100%', marginTop: 12 }}>
         {d.extremes.slice(0, 3).map((e) => (
           <div key={`${e.type}-${e.code}`} style={{ fontSize: 12 }}>
             <Tag color={e.side === 'hot' ? 'red' : 'green'} style={{ marginInlineEnd: 6 }}>
@@ -310,8 +312,8 @@ function Opportunity({ module }: { module: DashboardModule<OpportunityData> }) {
   const d = module.data
   if (!d) return null
   return (
-    <ModuleCard index="04" title="机会雷达图" module={module}>
-      <Row gutter={8} align="middle">
+    <ModuleCard index="03" title="机会雷达图" module={module}>
+      <Row gutter={12} align="middle">
         <Col span={12}>
           <RadarChart axes={d.axes} today={d.today} ma5={d.ma5} />
           <div style={{ textAlign: 'center', fontSize: 11, color: MUTED }}>
@@ -322,7 +324,7 @@ function Opportunity({ module }: { module: DashboardModule<OpportunityData> }) {
           <Text type="secondary" style={{ fontSize: 12 }}>
             推荐方向
           </Text>
-          <Space direction="vertical" size={10} style={{ width: '100%', marginTop: 8 }}>
+          <Space direction="vertical" size={12} style={{ width: '100%', marginTop: 12 }}>
             {d.picks.map((p) => (
               <div key={p.direction}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}>
@@ -366,7 +368,7 @@ function Risks({ module }: { module: DashboardModule<{ items: RiskItem[] }> }) {
   const items = module.data?.items ?? []
   return (
     <ModuleCard index="05" title="风险预警列表" module={module}>
-      <Space direction="vertical" size={0} style={{ width: '100%', maxHeight: 190, overflowY: 'auto' }}>
+      <Space direction="vertical" size={0} style={{ width: '100%', flex: 1, overflowY: 'auto' }}>
         {items.length === 0 && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无风险提示" />}
         {items.map((r, i) => (
           <div
@@ -459,8 +461,8 @@ function Portfolio({ module }: { module: DashboardModule<PortfolioData> }) {
   ]
 
   return (
-    <ModuleCard index="06" title="持仓仪表盘" module={module}>
-      <Row gutter={8}>
+    <ModuleCard index="04" title="持仓仪表盘" module={module}>
+      <Row gutter={12}>
         <Col span={8}>
           <Statistic
             title="总盈亏"
@@ -490,7 +492,7 @@ function Portfolio({ module }: { module: DashboardModule<PortfolioData> }) {
       </Row>
 
       <Table<Position>
-        style={{ marginTop: 8 }}
+        style={{ marginTop: 12 }}
         size="small"
         rowKey="code"
         pagination={false}
@@ -503,11 +505,16 @@ function Portfolio({ module }: { module: DashboardModule<PortfolioData> }) {
         </Text>
       )}
 
-      <div style={{ marginTop: 10 }}>
+      <div style={{ marginTop: 12 }}>
         <Text type="secondary" style={{ fontSize: 12 }}>
           调仓建议
         </Text>
-        <Space direction="vertical" size={6} style={{ width: '100%', marginTop: 6 }}>
+        <Space direction="vertical" size={8} style={{ width: '100%', marginTop: 12 }}>
+          {d.advices.length === 0 && (
+            <Text type="secondary" style={{ fontSize: 12 }}>
+              暂无调仓建议——没有持仓跌破止损，也没有接近止损的标的
+            </Text>
+          )}
           {d.advices.slice(0, 3).map((a) => {
             const meta = ACTION_META[a.action] ?? ACTION_META.hold
             return (
@@ -571,11 +578,8 @@ export default function Dashboard() {
       </div>
 
       <Row gutter={[16, 16]}>
-        <Col xs={24} xl={16}>
+        <Col span={24}>
           <Panorama module={m.panorama} />
-        </Col>
-        <Col xs={24} xl={8}>
-          <Portfolio module={m.portfolio} />
         </Col>
 
         <Col xs={24} lg={12}>
@@ -585,7 +589,10 @@ export default function Dashboard() {
           <Opportunity module={m.opportunity} />
         </Col>
 
-        <Col span={24}>
+        <Col xs={24} lg={12}>
+          <Portfolio module={m.portfolio} />
+        </Col>
+        <Col xs={24} lg={12}>
           <Risks module={m.risks} />
         </Col>
       </Row>
