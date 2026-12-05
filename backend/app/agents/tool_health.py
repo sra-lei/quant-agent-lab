@@ -42,6 +42,11 @@ PROVIDER_META: dict[str, dict[str, str]] = {
         "description": "结构化 HTTP 接口，按 Entry 路由，返回 JSON",
         "limits": "无公告、无市场宽度；TQFlag 复权参数不生效（恒不复权）",
     },
+    "fuyao": {
+        "label": "复要 · 同花顺数据",
+        "description": "行情、涨跌停池与统计、连板天梯、热股榜、龙虎榜、交易日历",
+        "limits": "无公告；资金流/指数资金流/成交额预测返回 2004（仅同花顺 AI 客户端可用）",
+    },
     "wind_mcp": {
         "label": "Wind MCP",
         "description": "Wind 数据，提供行情与基本面",
@@ -69,6 +74,8 @@ def provider_configured(name: str) -> bool:
         return bool(settings.tdx_mcp_token)   # TQLEX 端点有默认值，只需 token
     if name == "wind_mcp":
         return bool(settings.wind_mcp_endpoint)
+    if name == "fuyao":
+        return bool(settings.fuyao_api_key)
     return False
 
 

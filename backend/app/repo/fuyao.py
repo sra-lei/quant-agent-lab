@@ -1,0 +1,144 @@
+"""复要（同花顺数据）HTTP 客户端。
+
+仅做三件事：带 key 调接口、统一错误、短 TTL 缓存。
+不做数据加工——加工放在调用方或 `app/data/fuyao_provider.py`。
+
+接口约定（见 https://fuyao.aicubes.cn/llms-full.txt）：
+* 鉴权头 `X-api-key`
+* 统一信封 `{code, message, request_id, data}`；`code != 0` 即业务失败
+* `code=2001` key 无效、`2003` 无权限、`2004` 该数据仅限同花顺 AI 客户端
+* 时间戳为毫秒；日期参数为 `yyyyMMdd`
+
+**注意**：资金流、指数资金流、成交额预测在 `code=2004` 这一档，本 key 用不了。
+已实测，不要再试。
+"""
+
+from __future__ import annotations
+
+import json
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from typing import Any
+
+from app.config import settings
+
+CACHE_TTL = 60.0
+_cache: dict[str, tuple[float, Any]] = {}
+
+
+class FuyaoError(RuntimeError):
+    """复要接口调用失败。`code` 为业务错误码，网络错误时为 None。"""
+
+    def __init__(self, message: str, code: int | None = None) -> None:
+        super().__init__(message)
+        self.code = code
+
+
+def configured() -> bool:
+    return bool(settings.fuyao_api_key)
+
+
+def _get(path: str, params: dict[str, Any] | None = None, ttl: float = CACHE_TTL) -> Any:
+    if not configured():
+        raise FuyaoError("未配置 FUYAO_API_KEY")
+
+    params = {k: v for k, v in (params or {}).items() if v is not None}
+    key = path + "?" + urllib.parse.urlencode(sorted(params.items()))
+    hit = _cache.get(key)
+    if hit and time.time() - hit[0] < ttl:
+        return hit[1]
+
+    url = settings.fuyao_base_url.rstrip("/") + path
+    if params:
+        url += "?" + urllib.parse.urlencode(params)
+    req = urllib.request.Request(url, headers={"X-api-key": settings.fuyao_api_key,
+                                               "Accept": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            body = json.loads(resp.read().decode())
+    except urllib.error.HTTPError as exc:  # 429 等
+        raise FuyaoError(f"HTTP {exc.code}: {exc.read().decode()[:120]}", code=None) from exc
+    except Exception as exc:  # noqa: BLE001
+        raise FuyaoError(f"{type(exc).__name__}: {exc}") from exc
+
+    code = body.get("code")
+    if code != 0:
+        raise FuyaoError(body.get("message") or f"业务错误 code={code}", code=code)
+
+    data = body.get("data")
+    _cache[key] = (time.time(), data)
+    return data
+
+
+# ------------------------------------------------------------------ 元信息
+def health() -> dict[str, Any]:
+    """最轻量的一次实调，用于设置页自检。"""
+    t0 = time.time()
+    try:
+        data = _get("/api/meta/tickers/search", {"q": "600519", "limit": 1})
+        items = (data or {}).get("item") or []
+        return {"ok": True, "latency_ms": round((time.time() - t0) * 1000, 1),
+                "detail": f"标的检索正常（{items[0]['name'] if items else '空结果'}）"}
+    except FuyaoError as exc:
+        return {"ok": False, "latency_ms": round((time.time() - t0) * 1000, 1),
+                "detail": str(exc)}
+
+
+def search(q: str) -> list[dict[str, Any]]:
+    return (_get("/api/meta/tickers/search", {"q": q, "limit": 10}) or {}).get("item") or []
+
+
+def trading_days(start: str, end: str) -> list[str]:
+    data = _get("/api/a-share/calendar/trading-days", {"start_date": start, "end_date": end}) or {}
+    return [str(i["date"]) for i in data.get("item") or []]
+
+
+# ------------------------------------------------------------------ 行情
+def prices_snapshot() -> list[dict[str, Any]]:
+    """全市场快照（约 5500 条），用于统计涨跌家数。"""
+    return (_get("/api/a-share/prices/snapshot", {}) or {}).get("item") or []
+
+
+def prices_historical(thscode: str, start_ms: int, end_ms: int, adjust: str = "forward") -> list[dict[str, Any]]:
+    data = _get("/api/a-share/prices/historical", {
+        "thscode": thscode, "interval": "1d", "start": start_ms, "end": end_ms, "adjust": adjust,
+    }) or {}
+    return data.get("item") or []
+
+
+# ------------------------------------------------------------------ 涨跌停
+def limit_up_statistics(date_ms: int | None = None) -> dict[str, Any]:
+    """封板率、涨停数、炸板数、连板档位与晋级率。"""
+    return _get("/api/a-share/special-data/limit-up-statistics", {"date_ms": date_ms}, ttl=30) or {}
+
+
+def limit_up_pool(date_ms: int | None = None, size: int = 200) -> dict[str, Any]:
+    return (_get("/api/a-share/special-data/limit-up-pool",
+                 {"date_ms": date_ms, "page": 1, "size": size,
+                  "sort_field": "continue_day_cnt", "sort_dir": "desc"}, ttl=30) or {})
+
+
+def limit_down_pool(date_ms: int | None = None, size: int = 200) -> dict[str, Any]:
+    return (_get("/api/a-share/special-data/limit-down-pool",
+                 {"date_ms": date_ms, "page": 1, "size": size}, ttl=30) or {})
+
+
+def limit_break_pool(date_ms: int | None = None, size: int = 200) -> dict[str, Any]:
+    return (_get("/api/a-share/special-data/limit-break-pool",
+                 {"date_ms": date_ms, "page": 1, "size": size}, ttl=30) or {})
+
+
+def limit_up_ladder() -> list[dict[str, Any]]:
+    return (_get("/api/a-share/special-data/limit-up-ladder", {}, ttl=120) or {}).get("item") or []
+
+
+# ------------------------------------------------------------------ 特色数据
+def hot_stock_list(period: str = "day", limit: int = 30) -> list[dict[str, Any]]:
+    return (_get("/api/a-share/special-data/hot-stock-list", {"period": period, "limit": limit}, ttl=120) or {}).get("item") or []
+
+
+def dragon_tiger_list(board_type: str = "all", size: int = 100) -> dict[str, Any]:
+    return (_get("/api/a-share/special-data/dragon-tiger-list",
+                 {"board_type": board_type, "size": size}, ttl=120) or {})

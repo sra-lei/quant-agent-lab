@@ -11,7 +11,8 @@ venv/
 *.db
 *.sqlite
 *.sqlite3
-data/
+# 只忽略仓库根目录的运行时数据；backend/app/data 是源码目录，不能被吃掉
+/data/
 reports/
 
 # Env & secrets

@@ -56,6 +56,12 @@ class Settings:
     # "simple" (built-in state machine) or "langgraph" (optional dependency)
     orchestrator: str = field(default_factory=lambda: _env("ORCHESTRATOR", "simple"))
 
+    # --- 复要（同花顺数据） ------------------------------------------------
+    fuyao_api_key: str = field(default_factory=lambda: _env("FUYAO_API_KEY"))
+    fuyao_base_url: str = field(
+        default_factory=lambda: _env("FUYAO_BASE_URL", "https://fuyao.aicubes.cn")
+    )
+
     # --- data providers ----------------------------------------------------
     data_provider: str = field(default_factory=lambda: _env("DATA_PROVIDER", "mock"))
     tdx_mcp_endpoint: str = field(default_factory=lambda: _env("TDX_MCP_ENDPOINT"))

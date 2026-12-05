@@ -256,7 +256,8 @@ def _phase(series: list[dict[str, Any]]) -> dict[str, Any]:
     return {"key": key, "label": label, "since": series[-days]["date"] if days <= len(series) else series[0]["date"], "days": days}
 
 
-def _brief(row: pd.Series, idx: float, phase_label: str) -> str:
+def build_brief(row, idx: float, phase_label: str) -> str:
+    """生成战略要览文案。row 可以是 Series 或 dict（便于用外部数据源覆盖涨停数）。"""
     parts = [
         f"全市场上涨 {int(row['up'])} 家、下跌 {int(row['down'])} 家，中位涨跌幅 {row['med']:+.2f}%，"
         f"涨停 {int(row['lu'])} 家、跌停 {int(row['ld'])} 家。",
@@ -339,7 +340,7 @@ def _compute() -> dict[str, Any]:
         },
         "phase": phase,
         "trend_5d": trend_5d,
-        "brief": _brief(last, idx_today, phase["label"]),
+        "brief": build_brief(last, idx_today, phase["label"]),
         "evidences": evidences,
         "extremes": extremes,
         "opportunity": ext,

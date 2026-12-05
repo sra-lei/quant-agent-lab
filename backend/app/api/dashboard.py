@@ -46,6 +46,16 @@ def _sentiment_series(days: int = 60) -> list[dict[str, Any]]:
     return out
 
 
+def _fuyao_limit_stats() -> dict[str, Any] | None:
+    """取复要的涨跌停统计与三池；不可用时返回 None，由调用方回退本地计算。"""
+    try:
+        from app.data.fuyao_provider import FuyaoProvider
+
+        return FuyaoProvider().limit_stats(None)
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def _conflict_text(s: dict[str, Any]) -> str:
     t = s["today"]
     ratio = t["up"] / max(t["n"], 1)
@@ -71,13 +81,45 @@ def _panorama() -> dict[str, Any]:
             "data": None,
         }
     t = s["today"]
+    fy = _fuyao_limit_stats()
+
+    evidences = list(s["evidences"])
+    source = "本地库 em_stock_1d_kdata（实时计算）"
+    brief = s["brief"]
+    conflict = _conflict_text(s)
+    tt = dict(t)
+    note = "情绪指数为本地合成口径，非外部指数"
+    if fy and fy.get("stat"):
+        st = fy["stat"]
+        lu = st.get("limit_up_stock_count")
+        ld = fy.get("limit_down_total")
+        seal = st.get("seal_rate")
+        touched = st.get("touched_limit_up_stock_count")
+        evidences = [
+            {"label": "涨跌家数", "value": f"{int(t['up'])} / {int(t['down'])}",
+             "change": f"中位 {t['med']:+.2f}%"},
+            {"label": "涨停/跌停", "value": f"{lu} / {ld}",
+             "change": f"封板率 {seal * 100:.1f}%" if seal is not None else ""},
+            {"label": "情绪指数", "value": f"{t['idx']:.1f}", "change": f"{t['delta']:+.1f}"},
+        ]
+        source = "复要（涨跌停）+ 本地库（涨跌家数）"
+        note = (f"涨跌停/封板率来自复要（含 ST/科创/北交，触及涨停 {touched} 家）；"
+                f"涨跌家数与中位涨幅来自本地库（剔除 ST/科创/北交）")
+        # 文案里的涨停/跌停数也要用同一份数据，否则和上面标签互相矛盾
+        if lu is not None:
+            tt["lu"] = int(lu)
+        if ld is not None:
+            tt["ld"] = int(ld)
+        brief = market.build_brief(tt, t["idx"], s["phase"]["label"])
+        conflict = _conflict_text({"today": tt})
+
     return {
         "status": "ok",
-        "source": "本地库 em_stock_1d_kdata（实时计算）",
+        "source": source,
         "as_of": s["as_of_date"],
-        "note": "情绪指数为本地合成口径，非外部指数",
+        "note": note,
         "data": {
-            "brief": s["brief"],
+            "brief": brief,
             "phase": s["phase"],
             "sentiment_index": {
                 "today": t["idx"],
@@ -85,7 +127,7 @@ def _panorama() -> dict[str, Any]:
                 "delta": t["delta"],
                 "trend_5d": s["trend_5d"],
             },
-            "core_conflict": {"text": _conflict_text(s), "evidences": s["evidences"]},
+            "core_conflict": {"text": conflict, "evidences": evidences},
         },
     }
 
@@ -102,12 +144,34 @@ def _sentiment() -> dict[str, Any]:
             "note": f"行情库读取失败：{type(exc).__name__}: {exc}",
             "data": None,
         }
+    extremes = s["extremes"]
+    source = "本地库 em_stock_1d_kdata（实时计算）"
+    note = "指数由涨跌家数、中位涨幅、涨跌停家数合成；连板数按涨跌幅阈值判定"
+
+    fy = _fuyao_limit_stats()
+    if fy and fy.get("limit_up"):
+        hot = sorted(fy["limit_up"], key=lambda r: -(r.get("continue_day_cnt") or 0))[:3]
+        cold = sorted(fy.get("limit_down") or [], key=lambda r: r.get("price_change_ratio_pct") or 0)[:2]
+        extremes = [
+            {"type": "stock", "code": r.get("ticker", ""), "name": r.get("name", ""),
+             "reason": f"{r.get('continue_day_text') or '首板'}，{r.get('limit_up_reason') or '无题材备注'}",
+             "side": "hot"}
+            for r in hot
+        ] + [
+            {"type": "stock", "code": r.get("ticker", ""), "name": r.get("name", ""),
+             "reason": f"跌停 {r.get('price_change_ratio_pct', 0):.2f}%",
+             "side": "cold"}
+            for r in cold
+        ]
+        source = "复要（涨停/跌停池）+ 本地库（情绪序列）"
+        note = "极端标的取复要涨停池按连板数排序；情绪序列仍由本地库合成"
+
     return {
         "status": "ok",
-        "source": "本地库 em_stock_1d_kdata（实时计算）",
+        "source": source,
         "as_of": s["as_of_date"],
-        "note": "指数由涨跌家数、中位涨幅、涨跌停家数合成；连板数按涨跌幅阈值判定",
-        "data": {"series": s["series"], "ma20": s["ma20"], "extremes": s["extremes"]},
+        "note": note,
+        "data": {"series": s["series"], "ma20": s["ma20"], "extremes": extremes},
     }
 
 
@@ -134,16 +198,41 @@ def _opportunity() -> dict[str, Any]:
             "data": None,
         }
 
+    picks = opp["picks"]
+    source = "本地库（行情 + 申万一级行业 31 个）"
+    note = "量能强度用成交额代理；推荐按涨停家数优先排序"
+
+    # 有复要时，推荐方向改用「涨停题材」——游资跟随的是题材不是行业
+    fy = _fuyao_limit_stats()
+    if fy and fy.get("limit_up"):
+        from collections import Counter
+
+        counter: Counter[str] = Counter()
+        rep: dict[str, str] = {}
+        for r in fy["limit_up"]:
+            for tag in [x.strip() for x in (r.get("limit_up_reason") or "").split("+") if x.strip()]:
+                counter[tag] += 1
+                rep.setdefault(tag, str(r.get("name") or ""))
+        total = max(len(fy["limit_up"]), 1)
+        if counter:
+            picks = [
+                {"direction": tag, "conviction": round(n / total, 2),
+                 "reason": f"{n} 家涨停提及，代表 {rep.get(tag, '')}"}
+                for tag, n in counter.most_common(3)
+            ]
+            source = "复要（涨停题材）+ 本地库（雷达维度）"
+            note = "推荐方向为当日涨停原因聚合；雷达维度仍由本地行情计算"
+
     return {
         "status": "ok",
-        "source": "本地库（行情 + 申万一级行业 31 个）",
+        "source": source,
         "as_of": s["as_of_date"],
-        "note": "资金强度用成交额代理（无资金流数据）；推荐按涨停家数优先排序",
+        "note": note,
         "data": {
             "axes": ["题材热度", "量能强度", "赚钱效应", "持续性", "拥挤度"],
             "today": opp["axes"],
             "ma5": opp["axes_ma5"],
-            "picks": opp["picks"],
+            "picks": picks,
         },
     }
 
@@ -183,6 +272,30 @@ def _risks() -> dict[str, Any]:
             "source": "规则:情绪退潮",
             "time": stamp,
         })
+
+    fy = _fuyao_limit_stats()
+    if fy and fy.get("stat"):
+        st = fy["stat"]
+        seal = st.get("seal_rate")
+        touched = st.get("touched_limit_up_stock_count") or 0
+        lu_n = st.get("limit_up_stock_count") or 0
+        if seal is not None and seal < 0.5:
+            items.append({
+                "level": "high",
+                "title": "封板率跌破 50%",
+                "evidence": f"涨停 {lu_n} 家 / 触及涨停 {touched} 家 = 封板率 {seal * 100:.1f}%",
+                "source": "复要:涨停统计",
+                "time": stamp,
+            })
+        broke_n = fy.get("limit_break_total") or 0
+        if broke_n and lu_n and broke_n >= lu_n * 0.8:
+            items.append({
+                "level": "medium",
+                "title": "炸板数量偏高",
+                "evidence": f"炸板 {broke_n} 家，接近涨停家数 {lu_n} 家，接力风险大",
+                "source": "复要:炸板池",
+                "time": stamp,
+            })
 
     if t["ld"] >= 50:
         items.append({
