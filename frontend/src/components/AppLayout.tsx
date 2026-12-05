@@ -45,10 +45,11 @@ export default function AppLayout() {
   }, [pathname])
 
   return (
-    <Layout style={{ minHeight: '100vh' }}>
-      <Sider breakpoint="lg" collapsedWidth="0" theme="dark">
+    // 外层锁死视口高度：只有右侧内容区滚动，侧边栏保持不动
+    <Layout style={{ height: '100vh', overflow: 'hidden' }}>
+      <Sider breakpoint="lg" collapsedWidth="0" theme="dark" style={{ height: '100vh' }}>
         {/* 导航占满视口高度，免责声明压到最底部，不再占用顶部横幅 */}
-        <div style={{ height: '100vh', display: 'flex', flexDirection: 'column' }}>
+        <div style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
           <div style={{ color: '#fff', padding: 16, fontWeight: 600 }}>
             quant-agent-lab
           </div>
@@ -77,11 +78,13 @@ export default function AppLayout() {
           </div>
         </div>
       </Sider>
-      <Layout>
-        <Content style={{ margin: 24 }}>
-          <Outlet />
+      <Layout style={{ height: '100vh', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+        <Content style={{ flex: 1, overflowY: 'auto', overflowX: 'hidden' }}>
+          <div style={{ padding: 24 }}>
+            <Outlet />
+          </div>
         </Content>
-        <Footer style={{ textAlign: 'center', color: '#999' }}>
+        <Footer style={{ textAlign: 'center', color: '#999', padding: '12px 24px' }}>
           MIT License · 数据源与结论仅供研究
         </Footer>
       </Layout>
