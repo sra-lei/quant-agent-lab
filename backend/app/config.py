@@ -43,8 +43,13 @@ def _env_bool(name: str, default: bool = False) -> bool:
 @dataclass(frozen=True)
 class Settings:
     # --- storage -----------------------------------------------------------
+    # 默认落在 backend/quant_agent_lab.db（绝对路径）：用相对路径时，
+    # uvicorn 的工作目录一变（仓库根 vs backend/）就会各自建一个库，数据看起来"消失"。
     database_url: str = field(
-        default_factory=lambda: _env("DATABASE_URL", "sqlite:///./quant_agent_lab.db")
+        default_factory=lambda: _env(
+            "DATABASE_URL",
+            f"sqlite:///{Path(__file__).resolve().parents[1] / 'quant_agent_lab.db'}",
+        )
     )
 
     # --- orchestration -----------------------------------------------------
