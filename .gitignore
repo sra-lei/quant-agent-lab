@@ -29,3 +29,6 @@ dist-ssr/
 .idea/
 .vscode/
 *.log
+
+# 本地缓存（运行时生成）
+.cache/
