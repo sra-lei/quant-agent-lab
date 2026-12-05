@@ -194,6 +194,22 @@ CATALOG: dict[str, ToolSpec] = {
         params=[],
         args_schema={"type": "object", "properties": {}},
     ),
+    "fuyao.index_quotes": ToolSpec(
+        key="fuyao.index_quotes",
+        label="指数行情（复要）",
+        description="沪深300、中证500、上证指数等宽基指数的现价与涨跌幅",
+        params=["codes"],
+        args_schema={
+            "type": "object",
+            "properties": {
+                "codes": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "指数代码，如 000300.SH；留空取沪深300/中证500/上证指数",
+                },
+            },
+        },
+    ),
     "fuyao.hot_stocks": ToolSpec(
         key="fuyao.hot_stocks",
         label="热股榜（复要）",
@@ -297,6 +313,7 @@ TOOL_REQUIRES: dict[str, str | None] = {
     "fuyao.limit_down_pool": "fuyao",
     "fuyao.ladder": "fuyao",
     "fuyao.hot_stocks": "fuyao",
+    "fuyao.index_quotes": "fuyao",
     "fuyao.dragon_tiger": "fuyao",
 }
 
@@ -318,6 +335,7 @@ TOOL_SAMPLE_ARGS: dict[str, dict] = {
     "fuyao.limit_down_pool": {"size": 5},
     "fuyao.ladder": {},
     "fuyao.hot_stocks": {"limit": 5},
+    "fuyao.index_quotes": {},
     "fuyao.dragon_tiger": {"size": 5},
 }
 

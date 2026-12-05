@@ -101,6 +101,40 @@ def prices_snapshot() -> list[dict[str, Any]]:
     return (_get("/api/a-share/prices/snapshot", {}) or {}).get("item") or []
 
 
+def snapshot_prices(codes: list[str]) -> dict[str, dict[str, Any]]:
+    """从全市场快照里挑出指定代码的现价与昨收（快照本身有 60s 缓存）。"""
+    if not codes:
+        return {}
+    want = {str(c) for c in codes}
+    out: dict[str, dict[str, Any]] = {}
+    try:
+        items = prices_snapshot()
+    except FuyaoError:
+        return {}
+    for r in items:
+        ticker = str(r.get("ticker") or "")
+        if ticker not in want:
+            continue
+        price = r.get("last_price")
+        pct = r.get("price_change_ratio_pct")
+        if price is None:
+            continue
+        prev = price
+        if pct is not None and (1 + float(pct) / 100) != 0:
+            prev = float(price) / (1 + float(pct) / 100)
+        out[ticker] = {"price": float(price), "prev_close": float(prev), "date": "实时快照"}
+    return out
+
+
+def index_snapshot(thscodes: list[str]) -> list[dict[str, Any]]:
+    """指数行情快照（沪深300/中证500/上证指数等）。"""
+    if not thscodes:
+        return []
+    data = _get("/api/a-share-index/prices/snapshot",
+                {"thscodes": ",".join(thscodes)}, ttl=60) or {}
+    return data.get("item") or []
+
+
 def prices_historical(thscode: str, start_ms: int, end_ms: int, adjust: str = "forward") -> list[dict[str, Any]]:
     data = _get("/api/a-share/prices/historical", {
         "thscode": thscode, "interval": "1d", "start": start_ms, "end": end_ms, "adjust": adjust,

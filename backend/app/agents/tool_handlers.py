@@ -124,6 +124,30 @@ def _market_breadth(ctx: ToolContext, args: dict) -> dict:
         except ValueError:
             return {"error": f"日期格式不合法：{raw_date}"}
 
+    # 优先复要：问小达返回的涨停家数是全市场股票数（5220），守卫会丢弃，
+    # 也就是说这条路径在当前 provider 下其实是坏的。
+    try:
+        from app.repo import fuyao
+
+        if fuyao.configured():
+            ms = _fuyao_date_ms(args)
+            stat = fuyao.limit_up_statistics(ms)
+            snapped = fuyao.prices_snapshot()
+            adv = sum(1 for r in snapped if (r.get("price_change_ratio_pct") or 0) > 0)
+            dec = sum(1 for r in snapped if (r.get("price_change_ratio_pct") or 0) < 0)
+            return {
+                "date": stat.get("trade_date") or on.isoformat(),
+                "advancers": adv,
+                "decliners": dec,
+                "limit_up": stat.get("limit_up_stock_count"),
+                "limit_down": (fuyao.limit_down_pool(ms).get("pagination") or {}).get("total"),
+                "turnover_rate": None,
+                "source": "fuyao",
+                "note": "涨跌停来自复要涨停统计；涨跌家数来自全市场快照（含 ST/科创/北交）",
+            }
+    except Exception:  # noqa: BLE001 - 复要失败要回退，不能直接报错
+        pass
+
     try:
         breadth = ctx.provider.market_breadth(on)
     except ProviderError as exc:
@@ -410,6 +434,26 @@ def _fuyao_ladder(_ctx: ToolContext, args: dict[str, Any]) -> dict:
     return {"days": len(items), "items": items[:10]}
 
 
+def _fuyao_index_quotes(_ctx: ToolContext, args: dict[str, Any]) -> dict:
+    from app.repo import fuyao
+
+    codes = args.get("codes") or ["000300.SH", "000905.SH", "000001.SH"]
+    try:
+        items = fuyao.index_snapshot([str(c) for c in codes])
+    except fuyao.FuyaoError as exc:
+        return {"error": str(exc)}
+    return {
+        "items": [
+            {"code": r.get("thscode"), "last_price": r.get("last_price"),
+             "change_pct": r.get("price_change_ratio_pct"),
+             "open": r.get("open_price"), "high": r.get("high_price"),
+             "low": r.get("low_price"), "prev": r.get("prev_price"),
+             "turnover": r.get("turnover")}
+            for r in items
+        ]
+    }
+
+
 def _fuyao_hot_stocks(_ctx: ToolContext, args: dict[str, Any]) -> dict:
     from app.repo import fuyao
 
@@ -458,6 +502,7 @@ HANDLERS = {
     "fuyao.limit_down_pool": _fuyao_limit_down_pool,
     "fuyao.ladder": _fuyao_ladder,
     "fuyao.hot_stocks": _fuyao_hot_stocks,
+    "fuyao.index_quotes": _fuyao_index_quotes,
     "fuyao.dragon_tiger": _fuyao_dragon_tiger,
     "calc.indicators": _calc_indicators,
     "calc.score": _calc_score,

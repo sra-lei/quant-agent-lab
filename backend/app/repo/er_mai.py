@@ -587,13 +587,30 @@ def health() -> dict[str, Any]:
 
 
 def latest_closes(codes: list[str], as_of: str | None = None) -> dict[str, float]:
-    """每只股票截至 as_of 的最新收盘价（用于持仓浮盈亏）。"""
+    """每只股票的最新价（用于浮盈亏与距止损）。
+
+    `as_of` 为空时优先取复要实时快照；指定历史日期或实时源不可用时回退本地库。
+    """
     if not codes:
         return {}
+
+    live: dict[str, float] = {}
+    if not as_of:
+        try:
+            from app.repo import fuyao
+
+            if fuyao.configured():
+                live = {c: v["price"] for c, v in fuyao.snapshot_prices(codes).items()}
+        except Exception:  # noqa: BLE001
+            live = {}
+    rest = [c for c in codes if c not in live]
+    if not rest:
+        return live
+
     conn = _connect(RAW_DB)   # 现价用真实成交价
     try:
-        out: dict[str, float] = {}
-        for code in codes:
+        out: dict[str, float] = dict(live)
+        for code in rest:
             sql = "SELECT close FROM stock_1d_kdata WHERE entity_id = ?"
             params: list[Any] = [_entity_id(code)]
             if as_of:

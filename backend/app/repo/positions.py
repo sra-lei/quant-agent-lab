@@ -16,10 +16,30 @@ META = os.path.expanduser("~/zvt-home/data/em/em_stock_meta.db")
 
 
 def prices(codes: list[str]) -> dict[str, dict[str, Any]]:
-    """返回每只股票的最新收盘价、前收盘价与日期。
+    """返回每只股票的现价与前收盘价。
 
-    停牌股取它自己最后一个交易日的数据，不会因为当天没成交就查不到价格。
+    优先用复要全市场快照（盘中就是实时价），拿不到的再回退本地日线库
+    （停牌股会落到它自己最后一个交易日）。
     """
+    if not codes:
+        return {}
+
+    live: dict[str, dict[str, Any]] = {}
+    try:
+        from app.repo import fuyao
+
+        if fuyao.configured():
+            live = fuyao.snapshot_prices(codes)
+    except Exception:  # noqa: BLE001 - 实时源异常不能拖垮持仓页
+        live = {}
+
+    missing = [c for c in codes if c not in live]
+    local = _local_prices(missing) if missing else {}
+    return {**local, **live}
+
+
+def _local_prices(codes: list[str]) -> dict[str, dict[str, Any]]:
+    """本地日线库的收盘价（复要不可用时的兜底）。"""
     if not codes:
         return {}
     marks = ",".join("?" * len(codes))
