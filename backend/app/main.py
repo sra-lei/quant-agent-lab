@@ -17,6 +17,7 @@ from app.api.dashboard import router as dashboard_router
 from app.api.er_mai import router as er_mai_router
 from app.api.reports import router as reports_router
 from app.api.schedules import router as schedules_router
+from app.api.strategy_runs import router as strategy_runs_router
 from app.api.settings import router as settings_router
 from app.api.routes import router
 from app.config import settings
@@ -69,6 +70,7 @@ app.include_router(router)
 app.include_router(agent_configs_router)
 app.include_router(reports_router)
 app.include_router(schedules_router)
+app.include_router(strategy_runs_router)
 app.include_router(dashboard_router)
 app.include_router(er_mai_router)
 app.include_router(settings_router)

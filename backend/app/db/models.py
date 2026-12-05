@@ -96,6 +96,28 @@ class Strategy(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
 
 
+class StrategyRun(Base):
+    """一次策略回测的执行记录。
+
+    回测结果只存指标，不存逐笔明细——明细体积大且可重跑复现。
+    """
+
+    __tablename__ = "strategy_runs"
+
+    run_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    kind: Mapped[str] = mapped_column(String(48), index=True)
+    label: Mapped[str] = mapped_column(String(120), default="")
+    params: Mapped[dict] = mapped_column(JSON, default=dict)
+    #: ok / failed
+    status: Mapped[str] = mapped_column(String(16), default="ok")
+    metrics: Mapped[dict] = mapped_column(JSON, default=dict)
+    random_ctl: Mapped[dict] = mapped_column(JSON, default=dict)
+    extra: Mapped[dict] = mapped_column(JSON, default=dict)
+    duration_ms: Mapped[int] = mapped_column(Integer, default=0)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+
+
 class AgentTrace(Base):
     __tablename__ = "agent_traces"
 

@@ -482,6 +482,49 @@ export interface ToolTestAllResp {
   total_ms: number
 }
 
+// ------------------------------------------------------------------ 策略回测
+export interface StrategyPreset {
+  kind: string
+  label: string
+  desc: string
+  params: Record<string, unknown>
+}
+
+export interface StrategyMetrics {
+  periods?: number
+  avg?: number
+  win_rate?: number
+  total?: number
+  mdd?: number
+  best?: number
+  worst?: number
+}
+
+export interface StrategyRunResult {
+  run_id: string
+  kind: string
+  label: string
+  params: Record<string, unknown>
+  duration_ms: number
+  metrics: StrategyMetrics
+  random: Record<string, number | null>
+  extra: Record<string, unknown>
+}
+
+export interface StrategyRunSummary {
+  run_id: string
+  kind: string
+  label: string
+  status: string
+  params: Record<string, unknown>
+  metrics: StrategyMetrics
+  random: Record<string, number | null>
+  extra: Record<string, unknown>
+  duration_ms: number
+  error: string | null
+  created_at: string | null
+}
+
 // ---------------------------------------------------------------- 策略信号
 export interface StrategySignal {
   trade_date: string
@@ -614,6 +657,13 @@ export const api = {
     return get<ErMaiReview>(`/er-mai/review${s ? `?${s}` : ''}`)
   },
   erMaiHealth: () => get<ErMaiHealth>('/er-mai/health'),
+
+  // ---- 策略回测
+  strategyPresets: () => get<StrategyPreset[]>('/strategies/presets'),
+  runStrategy: (kind: string, params: Record<string, unknown> = {}, permutations = 20) =>
+    post<StrategyRunResult>('/strategies/run', { kind, params, permutations }),
+  strategyRuns: (kind?: string, limit = 30) =>
+    get<StrategyRunSummary[]>(`/strategies/runs?limit=${limit}${kind ? `&kind=${kind}` : ''}`),
 
   // ---- 设置：数据源与工具
   settingsProviders: (probe = true) =>
