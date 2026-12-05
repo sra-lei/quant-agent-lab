@@ -13,6 +13,7 @@ const DEP_LABEL: Record<string, string> = {
   zvt_local: '本地 zvt 库',
   llm: '大模型',
   filesystem: '文件系统',
+  fuyao: '复要数据源',
 }
 
 export default function Tools() {
@@ -59,7 +60,7 @@ export default function Tools() {
   const toolsResp = toolsQ.data
   const tools = toolsResp?.items ?? []
   const deps = toolsResp?.dependencies ?? {}
-  const depOrder = ['provider', 'zvt_local', 'llm', 'filesystem']
+  const depOrder = ['provider', 'fuyao', 'zvt_local', 'llm', 'filesystem']
 
   const toolColumns: ColumnsType<ToolInfo> = [
     {

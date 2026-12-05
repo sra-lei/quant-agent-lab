@@ -60,6 +60,7 @@ DEPENDENCY_LABEL = {
     "zvt_local": "本地 zvt 库",
     "llm": "大模型",
     "filesystem": "文件系统",
+    "fuyao": "复要数据源",
 }
 
 
@@ -164,11 +165,21 @@ def dependency_state(probe_provider_health: bool = True) -> dict[str, dict[str, 
     else:
         provider_state = {"ok": True, "detail": "%s（未探测）" % active}
 
+    # 复要是独立于「当前 provider」的第二数据源，单独探测
+    if not settings.fuyao_api_key:
+        fuyao_state = {"ok": False, "detail": "未配置 FUYAO_API_KEY"}
+    elif probe_provider_health:
+        probe = probe_provider("fuyao")
+        fuyao_state = {"ok": probe["ok"], "detail": probe["detail"]}
+    else:
+        fuyao_state = {"ok": True, "detail": "fuyao（未探测）"}
+
     return {
         "provider": provider_state,
         "zvt_local": _zvt_state(),
         "llm": _llm_state(),
         "filesystem": _fs_state(),
+        "fuyao": fuyao_state,
     }
 
 
@@ -191,6 +202,8 @@ def _requires_label(required: str | None, deps: dict[str, dict[str, Any]]) -> st
         return "大模型（%s）" % model
     if required == "filesystem":
         return "本地磁盘（reports/）"
+    if required == "fuyao":
+        return "数据源（复要·同花顺）"
     return DEPENDENCY_LABEL.get(required, required)
 
 

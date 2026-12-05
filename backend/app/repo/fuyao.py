@@ -109,6 +109,24 @@ def prices_historical(thscode: str, start_ms: int, end_ms: int, adjust: str = "f
 
 
 # ------------------------------------------------------------------ 涨跌停
+def latest_trade_date_ms() -> int | None:
+    """取最新的 A 股交易日毫秒戳。
+
+    涨跌停三池**不传日期会返回空列表**，所以调用前必须先拿到具体交易日。
+    """
+    from datetime import datetime, timedelta, timezone
+
+    try:
+        st = limit_up_statistics(None)
+    except FuyaoError:
+        return None
+    td = st.get("trade_date")
+    if not td:
+        return None
+    d = datetime.strptime(str(td), "%Y-%m-%d").replace(tzinfo=timezone(timedelta(hours=8)))
+    return int(d.timestamp() * 1000)
+
+
 def limit_up_statistics(date_ms: int | None = None) -> dict[str, Any]:
     """封板率、涨停数、炸板数、连板档位与晋级率。"""
     return _get("/api/a-share/special-data/limit-up-statistics", {"date_ms": date_ms}, ttl=30) or {}

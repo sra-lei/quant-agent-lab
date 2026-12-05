@@ -148,6 +148,79 @@ CATALOG: dict[str, ToolSpec] = {
             "required": ["pe", "roe", "growth"],
         },
     ),
+    # ---------------------------------------------------------- 复要（同花顺）
+    "fuyao.limit_stats": ToolSpec(
+        key="fuyao.limit_stats",
+        label="涨停统计（复要）",
+        description="封板率、涨停/触及涨停/炸板家数、各连板档位家数与晋级率",
+        params=["date"],
+        args_schema={
+            "type": "object",
+            "properties": {
+                "date": {"type": "string", "description": "交易日 YYYY-MM-DD，缺省取最新"},
+            },
+        },
+    ),
+    "fuyao.limit_up_pool": ToolSpec(
+        key="fuyao.limit_up_pool",
+        label="涨停池（复要）",
+        description="当日涨停股清单：涨停时间、题材原因、连板天数、封单额，可按连板数排序",
+        params=["date", "size"],
+        args_schema={
+            "type": "object",
+            "properties": {
+                "date": {"type": "string", "description": "交易日 YYYY-MM-DD，缺省取最新"},
+                "size": {"type": "integer", "description": "返回条数，最大 200", "default": 50},
+            },
+        },
+    ),
+    "fuyao.limit_down_pool": ToolSpec(
+        key="fuyao.limit_down_pool",
+        label="跌停池（复要）",
+        description="当日跌停股清单与炸板股清单，含换手率与封单",
+        params=["date", "size"],
+        args_schema={
+            "type": "object",
+            "properties": {
+                "date": {"type": "string", "description": "交易日 YYYY-MM-DD，缺省取最新"},
+                "size": {"type": "integer", "description": "返回条数，最大 200", "default": 50},
+            },
+        },
+    ),
+    "fuyao.ladder": ToolSpec(
+        key="fuyao.ladder",
+        label="连板天梯（复要）",
+        description="近 30 个交易日的连板梯队矩阵，用于判断情绪周期位置",
+        params=[],
+        args_schema={"type": "object", "properties": {}},
+    ),
+    "fuyao.hot_stocks": ToolSpec(
+        key="fuyao.hot_stocks",
+        label="热股榜（复要）",
+        description="同花顺人气热股榜，含排名与名次变化",
+        params=["period", "limit"],
+        args_schema={
+            "type": "object",
+            "properties": {
+                "period": {"type": "string", "enum": ["day", "hour"], "description": "榜单周期", "default": "day"},
+                "limit": {"type": "integer", "description": "条数，最大 100", "default": 30},
+            },
+        },
+    ),
+    "fuyao.dragon_tiger": ToolSpec(
+        key="fuyao.dragon_tiger",
+        label="龙虎榜（复要）",
+        description="当日龙虎榜个股与席位，可按全部/机构/游资筛选",
+        params=["board_type", "size"],
+        args_schema={
+            "type": "object",
+            "properties": {
+                "board_type": {"type": "string", "enum": ["all", "institution", "hot_money"],
+                                "description": "榜单类型", "default": "all"},
+                "size": {"type": "integer", "description": "返回条数", "default": 50},
+            },
+        },
+    ),
     "llm.complete": ToolSpec(
         key="llm.complete",
         label="模型生成",
@@ -218,6 +291,13 @@ TOOL_REQUIRES: dict[str, str | None] = {
     "zvt.kline": "zvt_local",
     "zvt.limit_board": "zvt_local",
     "zvt.breadth": "zvt_local",
+    # 复要数据源：需要 FUYAO_API_KEY，与当前选中的 provider 无关
+    "fuyao.limit_stats": "fuyao",
+    "fuyao.limit_up_pool": "fuyao",
+    "fuyao.limit_down_pool": "fuyao",
+    "fuyao.ladder": "fuyao",
+    "fuyao.hot_stocks": "fuyao",
+    "fuyao.dragon_tiger": "fuyao",
 }
 
 #: 自检用的样例参数。必须是最小成本、能稳定跑通的组合。
@@ -233,6 +313,12 @@ TOOL_SAMPLE_ARGS: dict[str, dict] = {
     "zvt.kline": {"code": "600519", "days": 10},
     "zvt.limit_board": {},
     "zvt.breadth": {},
+    "fuyao.limit_stats": {},
+    "fuyao.limit_up_pool": {"size": 5},
+    "fuyao.limit_down_pool": {"size": 5},
+    "fuyao.ladder": {},
+    "fuyao.hot_stocks": {"limit": 5},
+    "fuyao.dragon_tiger": {"size": 5},
 }
 
 #: 需要花钱/耗时的工具，批量测试时默认跳过

@@ -294,6 +294,132 @@ def _zvt_breadth(_ctx: ToolContext, args: dict[str, Any]) -> dict:
         return {"error": str(exc)}
 
 
+# ---------------------------------------------------------------- 复要（同花顺）
+def _fuyao_date_ms(args: dict[str, Any]) -> int | None:
+    """把 YYYY-MM-DD 转成北京时间当日 0 点的毫秒戳。
+
+    缺省时回退到「最新交易日」——涨跌停三池不传日期会返回空列表，
+    直接传 None 会静默拿到 0 条。
+    """
+    raw = str(args.get("date") or "").strip()
+    if not raw:
+        from app.repo import fuyao
+
+        return fuyao.latest_trade_date_ms()
+    from datetime import datetime, timedelta, timezone
+
+    d = datetime.strptime(raw, "%Y-%m-%d").replace(tzinfo=timezone(timedelta(hours=8)))
+    return int(d.timestamp() * 1000)
+
+
+def _fuyao_limit_stats(_ctx: ToolContext, args: dict[str, Any]) -> dict:
+    from app.repo import fuyao
+
+    try:
+        return {"stat": fuyao.limit_up_statistics(_fuyao_date_ms(args))}
+    except fuyao.FuyaoError as exc:
+        return {"error": str(exc)}
+
+
+def _fuyao_limit_up_pool(_ctx: ToolContext, args: dict[str, Any]) -> dict:
+    from app.repo import fuyao
+
+    size = min(int(args.get("size") or 50), 200)
+    try:
+        data = fuyao.limit_up_pool(_fuyao_date_ms(args), size=size)
+    except fuyao.FuyaoError as exc:
+        return {"error": str(exc)}
+    items = data.get("item") or []
+    return {
+        "total": (data.get("pagination") or {}).get("total"),
+        "items": [
+            {
+                "code": r.get("ticker"), "name": r.get("name"),
+                "change_pct": r.get("price_change_ratio_pct"),
+                "limit_up_time": r.get("limit_up_time"),
+                "continue_day": r.get("continue_day_cnt"),
+                "continue_day_text": r.get("continue_day_text"),
+                "reason": r.get("limit_up_reason"),
+                "seal_money": r.get("seal_money"),
+                "open_times": r.get("open_times"),
+            }
+            for r in items
+        ],
+    }
+
+
+def _fuyao_limit_down_pool(_ctx: ToolContext, args: dict[str, Any]) -> dict:
+    from app.repo import fuyao
+
+    size = min(int(args.get("size") or 50), 200)
+    try:
+        down = fuyao.limit_down_pool(_fuyao_date_ms(args), size=size)
+        broke = fuyao.limit_break_pool(_fuyao_date_ms(args), size=size)
+    except fuyao.FuyaoError as exc:
+        return {"error": str(exc)}
+    return {
+        "limit_down_total": (down.get("pagination") or {}).get("total"),
+        "limit_down": [
+            {"code": r.get("ticker"), "name": r.get("name"),
+             "change_pct": r.get("price_change_ratio_pct"),
+             "turnover_ratio": r.get("turnover_ratio_pct")}
+            for r in (down.get("item") or [])
+        ],
+        "limit_break_total": (broke.get("pagination") or {}).get("total"),
+        "limit_break": [
+            {"code": r.get("ticker"), "name": r.get("name"),
+             "change_pct": r.get("price_change_ratio_pct"),
+             "open_times": r.get("open_times")}
+            for r in (broke.get("item") or [])
+        ],
+    }
+
+
+def _fuyao_ladder(_ctx: ToolContext, args: dict[str, Any]) -> dict:
+    from app.repo import fuyao
+
+    try:
+        items = fuyao.limit_up_ladder()
+    except fuyao.FuyaoError as exc:
+        return {"error": str(exc)}
+    return {"days": len(items), "items": items[:10]}
+
+
+def _fuyao_hot_stocks(_ctx: ToolContext, args: dict[str, Any]) -> dict:
+    from app.repo import fuyao
+
+    period = str(args.get("period") or "day")
+    limit = min(int(args.get("limit") or 30), 100)
+    try:
+        items = fuyao.hot_stock_list(period=period, limit=limit)
+    except fuyao.FuyaoError as exc:
+        return {"error": str(exc)}
+    return {"period": period, "items": items}
+
+
+def _fuyao_dragon_tiger(_ctx: ToolContext, args: dict[str, Any]) -> dict:
+    from app.repo import fuyao
+
+    board_type = str(args.get("board_type") or "all")
+    size = min(int(args.get("size") or 50), 200)
+    try:
+        data = fuyao.dragon_tiger_list(board_type=board_type, size=size)
+    except fuyao.FuyaoError as exc:
+        return {"error": str(exc)}
+    stocks = (data.get("stock_items") or [])[:size]
+    return {
+        "trade_date": data.get("trade_date"),
+        "count": data.get("count"),
+        "stock_count": data.get("stock_count"),
+        "items": [
+            {"code": r.get("ticker"), "name": r.get("name"),
+             "change": r.get("change"),
+             "concepts": [c.get("name") for c in (r.get("concept_list") or [])][:4]}
+            for r in stocks
+        ],
+    }
+
+
 HANDLERS = {
     "market.quotes": _market_quotes,
     "market.fundamentals": _market_fundamentals,
@@ -302,6 +428,12 @@ HANDLERS = {
     "zvt.kline": _zvt_kline,
     "zvt.limit_board": _zvt_limit_board,
     "zvt.breadth": _zvt_breadth,
+    "fuyao.limit_stats": _fuyao_limit_stats,
+    "fuyao.limit_up_pool": _fuyao_limit_up_pool,
+    "fuyao.limit_down_pool": _fuyao_limit_down_pool,
+    "fuyao.ladder": _fuyao_ladder,
+    "fuyao.hot_stocks": _fuyao_hot_stocks,
+    "fuyao.dragon_tiger": _fuyao_dragon_tiger,
     "calc.indicators": _calc_indicators,
     "calc.score": _calc_score,
     "llm.complete": _llm_complete,
