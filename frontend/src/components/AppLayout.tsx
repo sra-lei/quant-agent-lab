@@ -85,7 +85,15 @@ export default function AppLayout() {
           </div>
         </Content>
         <Footer style={{ textAlign: 'center', color: '#999', padding: '12px 24px' }}>
-          MIT License · 数据源与结论仅供研究
+          MIT License · 数据源与结论仅供研究 ·{' '}
+          <a
+            href="https://github.com/sra-lei/quant-agent-lab"
+            target="_blank"
+            rel="noreferrer"
+            style={{ color: '#1677ff' }}
+          >
+            GitHub 仓库
+          </a>
         </Footer>
       </Layout>
     </Layout>
