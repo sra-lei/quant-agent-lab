@@ -1,0 +1,17 @@
+{
+  "logging_level": "WARNING",
+  "http_timeout": 30,
+  "recorders": {
+    "em": {
+      "enabled": true
+    },
+    "joinquant": {
+      "enabled": false
+    },
+    "sina": {
+      "enabled": true
+    }
+  },
+  "store_provider": "sqlite",
+  "db_uri": "sqlite:///~/.zvt/data/db.sqlite"
+}
