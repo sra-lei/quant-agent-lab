@@ -22,7 +22,7 @@ import {
 import dayjs, { type Dayjs } from 'dayjs'
 import { PlusOutlined, SwapOutlined } from '@ant-design/icons'
 
-import { api, type Holding, type PositionTrade } from '../api/client'
+import { api, type CashFlow, type Holding, type PositionTrade } from '../api/client'
 
 const { Text } = Typography
 const UP = '#f5222d'
@@ -40,15 +40,22 @@ export default function Positions() {
   const [editTarget, setEditTarget] = useState<Holding | null>(null)
   const [tradesOf, setTradesOf] = useState<Holding | null>(null)
   const [editTrade, setEditTrade] = useState<{ posId: string; trade: PositionTrade } | null>(null)
-  const [cashOpen, setCashOpen] = useState(false)
+  const [flowOpen, setFlowOpen] = useState<'in' | 'out' | null>(null)
+  const [flowListOpen, setFlowListOpen] = useState(false)
 
   const [createForm] = Form.useForm()
   const [tradeForm] = Form.useForm()
   const [editForm] = Form.useForm()
   const [tradeEditForm] = Form.useForm()
-  const [cashForm] = Form.useForm()
+  const [flowForm] = Form.useForm()
 
   const { data, isLoading } = useQuery({ queryKey: ['positions'], queryFn: () => api.positions('all') })
+  const flows = useQuery({
+    queryKey: ['cash-flows'],
+    queryFn: api.cashFlows,
+    enabled: flowListOpen,
+  })
+
   const trades = useQuery({
     queryKey: ['position-trades', tradesOf?.position_id],
     queryFn: () => api.positionTrades(tradesOf!.position_id),
@@ -102,14 +109,26 @@ export default function Positions() {
     onError: (e: Error) => message.error(`更新失败：${e.message}`),
   })
 
-  const saveCash = useMutation({
-    mutationFn: (v: number) => api.setAccount(v),
+  const addFlow = useMutation({
+    mutationFn: (body: { direction: 'in' | 'out'; amount: number; flow_date: string; note?: string }) =>
+      api.addCashFlow(body),
+    onSuccess: (_d, v) => {
+      refresh()
+      void qc.invalidateQueries({ queryKey: ['cash-flows'] })
+      setFlowOpen(null)
+      flowForm.resetFields()
+      message.success(v.direction === 'in' ? '转入已记录' : '取出已记录')
+    },
+    onError: (e: Error) => message.error(`记录失败：${e.message}`),
+  })
+
+  const removeFlow = useMutation({
+    mutationFn: (flowId: string) => api.deleteCashFlow(flowId),
     onSuccess: () => {
       refresh()
-      setCashOpen(false)
-      message.success('可用余额已更新')
+      void qc.invalidateQueries({ queryKey: ['cash-flows'] })
+      message.success('流水已删除')
     },
-    onError: (e: Error) => message.error(`保存失败：${e.message}`),
   })
 
   const remove = useMutation({
@@ -373,21 +392,42 @@ export default function Positions() {
           <div>
             <Statistic
               title="可用余额"
-              value={s?.cash_balance == null ? '未设置' : s.cash_balance.toLocaleString(undefined, { maximumFractionDigits: 2 })}
+              value={s?.cash_balance == null ? '—' : s.cash_balance.toLocaleString(undefined, { maximumFractionDigits: 2 })}
               prefix={s?.cash_balance == null ? '' : '¥'}
               valueStyle={{ fontSize: 20 }}
             />
-            <Button
-              type="link"
-              size="small"
-              style={{ padding: 0, height: 18, fontSize: 12 }}
-              onClick={() => {
-                cashForm.setFieldsValue({ cash: s?.cash_balance ?? 0 })
-                setCashOpen(true)
-              }}
-            >
-              编辑
-            </Button>
+            <Space size={4}>
+              <Button
+                type="link"
+                size="small"
+                style={{ padding: 0, height: 18, fontSize: 12 }}
+                onClick={() => {
+                  flowForm.setFieldsValue({ flow_date: dayjs(), amount: undefined, note: '' })
+                  setFlowOpen('in')
+                }}
+              >
+                转入
+              </Button>
+              <Button
+                type="link"
+                size="small"
+                style={{ padding: 0, height: 18, fontSize: 12 }}
+                onClick={() => {
+                  flowForm.setFieldsValue({ flow_date: dayjs(), amount: undefined, note: '' })
+                  setFlowOpen('out')
+                }}
+              >
+                取出
+              </Button>
+              <Button
+                type="link"
+                size="small"
+                style={{ padding: 0, height: 18, fontSize: 12, color: '#8c8c8c' }}
+                onClick={() => setFlowListOpen(true)}
+              >
+                流水
+              </Button>
+            </Space>
           </div>
           <Statistic title="持仓市值" value={s?.market_value ?? 0} precision={2} prefix="¥" />
           <Statistic
@@ -421,6 +461,15 @@ export default function Positions() {
           </Button>
         </Space>
       </Card>
+
+      {s && s.cash_flow_count === 0 && s.holding_count > 0 && (
+        <Alert
+          type="warning"
+          showIcon
+          message="还没有记录任何资金转入，可用余额为负属于正常"
+          description="点「可用余额」下方的「转入」补录初始入金，余额与总资产会自动重算。"
+        />
+      )}
 
       <Card size="small">
         <Tabs
@@ -567,25 +616,97 @@ export default function Positions() {
       {tradeModal}
 
       <Modal
-        title="设置可用余额"
-        open={cashOpen}
-        onCancel={() => setCashOpen(false)}
-        onOk={() => cashForm.submit()}
-        confirmLoading={saveCash.isPending}
-        width={400}
+        title={flowOpen === 'out' ? '取出资金' : '转入资金'}
+        open={Boolean(flowOpen)}
+        onCancel={() => setFlowOpen(null)}
+        onOk={() => flowForm.submit()}
+        confirmLoading={addFlow.isPending}
+        okText={flowOpen === 'out' ? '确认取出' : '确认转入'}
+        width={420}
       >
         <Alert
           type="info"
           showIcon
           style={{ marginBottom: 12 }}
-          message="总资产 = 持仓市值 + 可用余额。余额需手动维护，买卖不会自动扣减。"
+          message="可用余额 = 转入 − 取出 − 买入金额 + 卖出金额，自动计算，无需手动维护。"
         />
-        <Form form={cashForm} layout="vertical" onFinish={(v) => saveCash.mutate(Number(v.cash ?? 0))}>
-          <Form.Item label="可用余额（元）" name="cash" rules={[{ required: true }]}>
-            <InputNumber min={0} step={1000} style={{ width: '100%' }} />
+        <Form
+          form={flowForm}
+          layout="vertical"
+          onFinish={(v) =>
+            flowOpen &&
+            addFlow.mutate({
+              direction: flowOpen,
+              amount: Number(v.amount),
+              flow_date: (v.flow_date as Dayjs).format('YYYY-MM-DD'),
+              note: v.note ?? '',
+            })
+          }
+        >
+          <Form.Item label="金额（元）" name="amount" rules={[{ required: true }]}>
+            <InputNumber min={0.01} step={1000} style={{ width: '100%' }} />
+          </Form.Item>
+          <Form.Item label="日期" name="flow_date" rules={[{ required: true }]}>
+            <DatePicker style={{ width: '100%' }} />
+          </Form.Item>
+          <Form.Item label="备注" name="note">
+            <Input placeholder="可选，例如：银证转入" />
           </Form.Item>
         </Form>
       </Modal>
+
+      <Drawer
+        title="资金流水"
+        open={flowListOpen}
+        onClose={() => setFlowListOpen(false)}
+        width={460}
+      >
+        <Alert
+          type="info"
+          showIcon
+          style={{ marginBottom: 12 }}
+          message={`当前可用余额 ¥${(flows.data?.cash_balance ?? 0).toLocaleString(undefined, { maximumFractionDigits: 2 })}`}
+        />
+        <Table<CashFlow>
+          rowKey="flow_id"
+          size="small"
+          loading={flows.isLoading}
+          dataSource={flows.data?.items ?? []}
+          pagination={false}
+          locale={{ emptyText: '还没有出入金记录' }}
+          columns={[
+            { title: '日期', dataIndex: 'flow_date', width: 100 },
+            {
+              title: '方向',
+              dataIndex: 'direction',
+              width: 70,
+              render: (v: string) => (v === 'in' ? <Tag color="red">转入</Tag> : <Tag color="green">取出</Tag>),
+            },
+            {
+              title: '金额',
+              dataIndex: 'amount',
+              width: 110,
+              render: (v: number, r: CashFlow) => (
+                <Text style={{ color: r.direction === 'in' ? UP : DOWN }}>
+                  {r.direction === 'in' ? '+' : '-'}¥{v.toLocaleString(undefined, { maximumFractionDigits: 2 })}
+                </Text>
+              ),
+            },
+            { title: '备注', dataIndex: 'note' },
+            {
+              title: '',
+              width: 50,
+              render: (_: unknown, r: CashFlow) => (
+                <Popconfirm title="删除这笔流水？" onConfirm={() => removeFlow.mutate(r.flow_id)}>
+                  <Button size="small" type="link" danger>
+                    删
+                  </Button>
+                </Popconfirm>
+              ),
+            },
+          ]}
+        />
+      </Drawer>
 
       <Modal
         title="编辑流水"

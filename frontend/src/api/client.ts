@@ -580,6 +580,7 @@ export interface PositionsSummary {
   closed_count: number
   market_value: number
   cash_balance: number | null
+  cash_flow_count: number
   total_assets: number | null
   cost_value: number
   unrealized_pnl: number
@@ -592,6 +593,15 @@ export interface PositionsSummary {
 export interface PositionsResponse {
   items: Holding[]
   summary: PositionsSummary
+}
+
+export interface CashFlow {
+  flow_id: string
+  direction: 'in' | 'out'
+  amount: number
+  flow_date: string
+  note: string
+  created_at: string | null
 }
 
 export interface PositionTrade {
@@ -770,9 +780,12 @@ export const api = {
   updateTrade: (id: string, tradeId: string, body: { fee?: number; note?: string }) =>
     put<Holding>(`/positions/${id}/trades/${tradeId}`, body),
   deletePosition: (id: string) => del<{ deleted: string }>(`/positions/${id}`),
-  account: () => get<{ cash_balance: number | null }>('/positions/account'),
-  setAccount: (cash_balance: number) =>
-    put<{ cash_balance: number }>('/positions/account', { cash_balance }),
+  cashFlows: () =>
+    get<{ items: CashFlow[]; cash_balance: number }>('/positions/cash'),
+  addCashFlow: (body: { direction: 'in' | 'out'; amount: number; flow_date: string; note?: string }) =>
+    post<{ cash_balance: number }>('/positions/cash', body),
+  deleteCashFlow: (flowId: string) =>
+    del<{ deleted: string; cash_balance: number }>(`/positions/cash/${flowId}`),
 
   // ---- 策略回测
   strategyPresets: () => get<StrategyPreset[]>('/strategies/presets'),

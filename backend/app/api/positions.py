@@ -16,7 +16,7 @@ from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import desc
 
-from app.db.models import AccountState, Position, PositionTrade
+from app.db.models import CashFlow, Position, PositionTrade
 from app.db.session import session_scope
 from app.repo import positions as repo
 
@@ -48,10 +48,6 @@ class TradeUpdateIn(BaseModel):
     note: str | None = None
 
 
-class CashIn(BaseModel):
-    cash_balance: float = Field(ge=0)
-
-
 class UpdateIn(BaseModel):
     stop_loss: float | None = None
     target_price: float | None = None
@@ -78,12 +74,23 @@ def _serialize(p: Position) -> dict[str, Any]:
     }
 
 
-def _cash(db) -> float | None:
-    row = db.get(AccountState, "cash")
-    if row is None:
-        return None
-    val = (row.value or {}).get("balance")
-    return float(val) if val is not None else None
+def _cash(db) -> float:
+    """可用余额 = 转入 - 取出 - 买入金额 + 卖出金额（买入含手续费，卖出扣手续费）。
+
+    不再手填：任何一笔出入金或成交都会立刻反映到余额上。
+    """
+    inflow = sum(float(f.amount) for f in db.query(CashFlow).filter(CashFlow.direction == "in"))
+    outflow = sum(float(f.amount) for f in db.query(CashFlow).filter(CashFlow.direction == "out"))
+
+    spent = 0.0
+    got = 0.0
+    for t in db.query(PositionTrade):
+        gross = float(t.price) * int(t.quantity)
+        if t.side == "buy":
+            spent += gross + float(t.fee or 0)
+        else:
+            got += gross - float(t.fee or 0)
+    return round(inflow - outflow - spent + got, 2)
 
 
 def _get(db, position_id: str) -> Position:
@@ -117,6 +124,7 @@ def list_positions(status: str = Query(default="all")) -> dict[str, Any]:
 
     with session_scope() as db:
         cash = _cash(db)
+        flow_count = db.query(CashFlow).count()
 
     return {
         "items": enriched,
@@ -124,9 +132,10 @@ def list_positions(status: str = Query(default="all")) -> dict[str, Any]:
             "holding_count": len(holding),
             "closed_count": len(closed),
             "market_value": round(market_value, 2),
-            "cash_balance": round(cash, 2) if cash is not None else None,
-            #: 总资产 = 持仓市值 + 可用余额；没填余额时为 None，不拿 0 冒充
-            "total_assets": round(market_value + cash, 2) if cash is not None else None,
+            "cash_balance": round(cash, 2),
+            "cash_flow_count": flow_count,
+            #: 总资产 = 持仓市值 + 可用余额
+            "total_assets": round(market_value + cash, 2),
             "cost_value": round(cost_value, 2),
             "unrealized_pnl": round(unrealized, 2),
             "unrealized_pct": round(unrealized / cost_value * 100, 2) if cost_value else None,
@@ -166,22 +175,54 @@ def create_position(body: CreateIn) -> dict[str, Any]:
     return {"position_id": pid, "stock_code": code, "stock_name": name}
 
 
-@router.get("/account")
-def get_account() -> dict[str, Any]:
+class CashFlowIn(BaseModel):
+    direction: str          # in / out
+    amount: float = Field(gt=0)
+    flow_date: str
+    note: str = ""
+
+
+@router.get("/cash")
+def list_cash_flows() -> dict[str, Any]:
+    """出入金流水 + 当前推导出来的可用余额。"""
     with session_scope() as db:
+        rows = db.query(CashFlow).order_by(CashFlow.flow_date, CashFlow.created_at).all()
+        items = [
+            {"flow_id": r.flow_id, "direction": r.direction, "amount": r.amount,
+             "flow_date": r.flow_date, "note": r.note,
+             "created_at": r.created_at.isoformat(timespec="seconds") if r.created_at else None}
+            for r in rows
+        ]
         cash = _cash(db)
-    return {"cash_balance": round(cash, 2) if cash is not None else None}
+    return {"items": items, "cash_balance": cash}
 
 
-@router.put("/account")
-def set_account(body: CashIn) -> dict[str, Any]:
+@router.post("/cash")
+def add_cash_flow(body: CashFlowIn) -> dict[str, Any]:
+    """记一笔转入/取出，余额随之重算。"""
+    if body.direction not in ("in", "out"):
+        raise HTTPException(status_code=400, detail="direction 必须是 in 或 out")
+
     with session_scope() as db:
-        row = db.get(AccountState, "cash")
+        db.add(CashFlow(
+            flow_id=f"cf_{uuid.uuid4().hex[:10]}", direction=body.direction,
+            amount=body.amount, flow_date=body.flow_date, note=body.note,
+        ))
+        db.flush()
+        cash = _cash(db)
+    return {"cash_balance": cash}
+
+
+@router.delete("/cash/{flow_id}")
+def delete_cash_flow(flow_id: str) -> dict[str, Any]:
+    with session_scope() as db:
+        row = db.get(CashFlow, flow_id)
         if row is None:
-            db.add(AccountState(key="cash", value={"balance": body.cash_balance}))
-        else:
-            row.value = {"balance": body.cash_balance}
-    return {"cash_balance": body.cash_balance}
+            raise HTTPException(status_code=404, detail="流水不存在")
+        db.delete(row)
+        db.flush()
+        cash = _cash(db)
+    return {"deleted": flow_id, "cash_balance": cash}
 
 
 @router.put("/{position_id}")

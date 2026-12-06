@@ -302,6 +302,24 @@ class Position(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now, onupdate=_now)
 
 
+class CashFlow(Base):
+    """资金转入/取出流水。
+
+    可用余额不再手填，而是由「转入 - 取出 - 买入 + 卖出」实时算出，
+    这样任何一笔交易或出入金都会自动反映到余额上。
+    """
+
+    __tablename__ = "cash_flows"
+
+    flow_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    #: in（转入）/ out（取出）
+    direction: Mapped[str] = mapped_column(String(8))
+    amount: Mapped[float] = mapped_column(Float)
+    flow_date: Mapped[str] = mapped_column(String(16))
+    note: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+
+
 class AccountState(Base):
     """账户级键值状态，目前只存可用余额。"""
 
