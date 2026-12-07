@@ -181,3 +181,42 @@ def strategies_in(trade_date: str) -> list[dict[str, Any]]:
             "count": counts.get(key, 0),
         })
     return out
+
+
+def performance() -> list[dict[str, Any]]:
+    """各策略历史表现，按策略聚合成 {strategy, holds[]}。"""
+    from app.db.models import StrategyPerformance
+
+    with session_scope() as db:
+        rows = db.query(StrategyPerformance).order_by(
+            StrategyPerformance.strategy, StrategyPerformance.hold
+        ).all()
+        data = [
+            {
+                "strategy": r.strategy,
+                "basis": r.basis,
+                "hold": r.hold,
+                "sample_n": r.sample_n,
+                "win_rate": r.win_rate,
+                "mean_ret": r.mean_ret,
+                "median_ret": r.median_ret,
+                "start_date": r.start_date,
+                "end_date": r.end_date,
+                "note": r.note,
+                "updated_at": r.updated_at.isoformat() if r.updated_at else None,
+            }
+            for r in rows
+        ]
+
+    out: dict[str, dict[str, Any]] = {}
+    for d in data:
+        item = out.setdefault(d["strategy"], {
+            "strategy": d["strategy"],
+            "label": catalog.label(d["strategy"]),
+            "kind": catalog.kind(d["strategy"]),
+            "status": catalog.status(d["strategy"]),
+            "basis": d["basis"],
+            "holds": [],
+        })
+        item["holds"].append(d)
+    return list(out.values())

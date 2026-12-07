@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Alert, Card, Select, Space, Switch, Table, Tabs, Tag, Tooltip, Typography } from 'antd'
+import { Alert, Card, Collapse, Select, Space, Switch, Table, Tabs, Tag, Tooltip, Typography } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 
 import {
@@ -9,9 +9,11 @@ import {
   type MultiStrategyStrategy,
   type Signal,
   type StrategySignal,
+  type StrategyPerformance,
   type StrategyStatus,
   type StrategyTag,
 } from '../api/client'
+import StockCode from '../components/StockCode'
 
 const { Text } = Typography
 
@@ -31,7 +33,7 @@ const STATUS_META: Record<StrategyStatus, { color: string; text: string }> = {
 // ------------------------------------------------------------- 智能体观点列
 const opinionColumns: ColumnsType<Signal> = [
   { title: '日期', dataIndex: 'as_of', width: 110 },
-  { title: '代码', dataIndex: 'code', width: 100 },
+  { title: '代码', dataIndex: 'code', width: 100, render: (v: string) => <StockCode code={v} /> },
   { title: '名称', dataIndex: 'name', width: 120 },
   {
     title: '方向',
@@ -57,7 +59,7 @@ const opinionColumns: ColumnsType<Signal> = [
 // --------------------------------------------------------------- 策略信号列
 const strategyColumns: ColumnsType<StrategySignal> = [
   { title: '交易日', dataIndex: 'trade_date', width: 110 },
-  { title: '代码', dataIndex: 'code', width: 90 },
+  { title: '代码', dataIndex: 'code', width: 90, render: (v: string) => <StockCode code={v} /> },
   { title: '名称', dataIndex: 'name', width: 110, render: (v: string) => v || '—' },
   {
     title: '力度',
@@ -99,7 +101,7 @@ const strategyColumns: ColumnsType<StrategySignal> = [
 
 const multiColumns: ColumnsType<MultiStrategyItem> = [
   { title: '交易日', dataIndex: 'trade_date', width: 110 },
-  { title: '代码', dataIndex: 'code', width: 90 },
+  { title: '代码', dataIndex: 'code', width: 90, render: (v: string) => <StockCode code={v} /> },
   { title: '名称', dataIndex: 'name', width: 110, render: (v: string) => v || '—' },
   {
     title: '命中策略',
@@ -212,6 +214,10 @@ function MultiStrategyTab() {
   const [onlyNew, setOnlyNew] = useState(false)
 
   const dates = useQuery({ queryKey: ['ms-dates'], queryFn: () => api.multiStrategyDates(30) })
+  const perf = useQuery({ queryKey: ['ms-perf'], queryFn: () => api.strategyPerformance() })
+  const perfByStrategy = new Map<string, StrategyPerformance>(
+    (perf.data ?? []).map((x: StrategyPerformance) => [x.strategy, x]),
+  )
   const { data, isLoading } = useQuery({
     queryKey: ['ms-signals', date, strategy, onlyNew],
     queryFn: () => api.multiStrategySignals({ date, strategy, onlyNew, limit: 1000 }),
@@ -259,6 +265,36 @@ function MultiStrategyTab() {
         </Text>
       </Space>
 
+      <Collapse
+        size="small"
+        items={[{
+          key: 'perf',
+          label: '各策略历史表现（点开看）',
+          children: (
+            <Space direction="vertical" size={4} style={{ width: '100%' }}>
+              <Text type="secondary" style={{ fontSize: 12 }}>
+                事件型是逐笔前瞻收益（T+1 开盘买、持有 N 日收盘卖）；排序型是回测周期口径（每 N 日调仓、等权）。两者不可直接比较。
+              </Text>
+              {(perf.data ?? []).map((x: StrategyPerformance) => (
+                <div key={x.strategy}>
+                  <Tag color={STATUS_META[x.status].color}>{x.label}</Tag>
+                  <Text style={{ fontSize: 12 }}>
+                    {x.holds.map((h) => (
+                      <span key={h.hold} style={{ marginRight: 12 }}>
+                        持有 {h.hold} 日：胜率 {h.win_rate ?? '—'}% · 均值 {h.mean_ret ?? '—'}% ·{' '}
+                        {h.sample_n} {x.basis === 'signal' ? '笔' : '期'}
+                        {h.start_date && h.end_date ? `（${h.start_date}~${h.end_date}）` : ''}
+                      </span>
+                    ))}
+                  </Text>
+                </div>
+              ))}
+              {!perf.data?.length && <Text type="secondary">暂无历史表现数据</Text>}
+            </Space>
+          ),
+        }]}
+      />
+
       <Alert
         type="warning"
         showIcon
@@ -281,6 +317,19 @@ function MultiStrategyTab() {
                   <Text strong>{t.label}</Text>{' '}
                   <Tag color={STATUS_META[t.status].color}>{STATUS_META[t.status].text}</Tag>
                   <Text type="secondary">{t.trigger}</Text>
+                  {(() => {
+                    const pf = perfByStrategy.get(t.strategy)
+                    const h = pf?.holds?.[0]
+                    if (!h) return null
+                    return (
+                      <div style={{ marginTop: 4 }}>
+                        <Text type="secondary" style={{ fontSize: 12 }}>
+                          历史 {h.hold} 日：胜率 {h.win_rate ?? '—'}% · 均值 {h.mean_ret ?? '—'}%（
+                          {h.sample_n} {pf?.basis === 'signal' ? '笔' : '期'}）
+                        </Text>
+                      </div>
+                    )
+                  })()}
                   <div style={{ marginTop: 4 }}>
                     <Space size={4} wrap>
                       {Object.entries(t.evidence).map(([k, v]) => (

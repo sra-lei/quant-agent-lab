@@ -22,6 +22,7 @@ import {
   message,
 } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
+import StockCode from '../components/StockCode'
 import { api, type ErMaiSignal, type ErMaiSnapshot, type ErMaiWatchRow } from '../api/client'
 
 const STATUS_META: Record<string, { label: string; color: string }> = {
@@ -282,7 +283,7 @@ export default function ErMai() {
   // ------------------------------------------------------------ 持仓表
   const watchColumns: ColumnsType<ErMaiWatchRow> = [
     { title: '信号日', dataIndex: 'trade_date', width: 110 },
-    { title: '代码', dataIndex: 'code', width: 96 },
+    { title: '代码', dataIndex: 'code', width: 96, render: (v: string) => <StockCode code={v} /> },
     { title: '名称', dataIndex: 'name', width: 110 },
     {
       title: '状态',

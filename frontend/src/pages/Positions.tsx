@@ -22,6 +22,7 @@ import {
 import dayjs, { type Dayjs } from 'dayjs'
 import { PlusOutlined, SwapOutlined } from '@ant-design/icons'
 
+import StockCode from '../components/StockCode'
 import { api, type CashFlow, type Holding, type PositionTrade } from '../api/client'
 
 const { Text } = Typography
@@ -171,7 +172,7 @@ export default function Positions() {
           <Text strong>{r.stock_name || r.stock_code}</Text>
           <div>
             <Text type="secondary" style={{ fontSize: 11 }}>
-              {r.stock_code} · {r.open_date} 建仓
+              <StockCode code={r.stock_code} /> · {r.open_date} 建仓
             </Text>
           </div>
         </div>
@@ -263,7 +264,7 @@ export default function Positions() {
           <Text strong>{r.stock_name || r.stock_code}</Text>
           <div>
             <Text type="secondary" style={{ fontSize: 11 }}>
-              {r.stock_code}
+              <StockCode code={r.stock_code} />
             </Text>
           </div>
         </div>

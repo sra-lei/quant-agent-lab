@@ -686,6 +686,29 @@ export interface MultiStrategyStrategy {
   count: number
 }
 
+export interface PerformanceHold {
+  strategy: string
+  basis: 'signal' | 'period'
+  hold: number
+  sample_n: number
+  win_rate: number | null
+  mean_ret: number | null
+  median_ret: number | null
+  start_date: string | null
+  end_date: string | null
+  note: string
+  updated_at: string | null
+}
+
+export interface StrategyPerformance {
+  strategy: string
+  label: string
+  kind: 'event' | 'ranking'
+  status: StrategyStatus
+  basis: 'signal' | 'period'
+  holds: PerformanceHold[]
+}
+
 export interface MultiStrategyResponse {
   trade_date: string | null
   view: 'by_code' | 'flat'
@@ -764,6 +787,8 @@ export const api = {
     q.set('limit', String(params.limit ?? 300))
     return get<MultiStrategyResponse>(`/strategy-signals?${q.toString()}`)
   },
+
+  strategyPerformance: () => get<StrategyPerformance[]>('/strategy-signals/performance'),
 
   multiStrategyDates: (limit = 30) =>
     get<{ trade_date: string; count: number }[]>(`/strategy-signals/dates?limit=${limit}`),

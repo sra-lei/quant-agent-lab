@@ -29,6 +29,7 @@ import {
   type RiskItem,
   type SentimentData,
 } from '../api/client'
+import StockCode from '../components/StockCode'
 
 const { Text, Title, Paragraph } = Typography
 
@@ -436,7 +437,7 @@ function Portfolio({ module }: { module: DashboardModule<PortfolioData> }) {
             {name}
           </Text>
           <Text type="secondary" style={{ fontSize: 11 }}>
-            {row.code} · {row.hot_board}
+            <StockCode code={row.code} /> · {row.hot_board}
           </Text>
         </Space>
       ),
@@ -523,7 +524,7 @@ function Portfolio({ module }: { module: DashboardModule<PortfolioData> }) {
                 <Tag color={meta.color} style={{ marginInlineEnd: 6 }}>
                   {meta.label}
                 </Tag>
-                <Text strong>{a.code}</Text>
+                <Text strong><StockCode code={a.code} /></Text>
                 <Text type="secondary" style={{ marginLeft: 6 }}>
                   {a.reason}
                 </Text>

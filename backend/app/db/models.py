@@ -394,3 +394,27 @@ class StrategySignal(Base):
     #: 数据截止日，用于复现
     as_of: Mapped[str] = mapped_column(String(16), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+
+
+class StrategyPerformance(Base):
+    """策略历史表现缓存（信号页「这类信号历史上怎么样」）。
+
+    `basis`：signal=逐笔前瞻收益（事件型）；period=回测调仓周期（排序型）。
+    两种口径不可直接比较，前端必须分别展示。
+    """
+
+    __tablename__ = "strategy_performance"
+    __table_args__ = (UniqueConstraint("strategy", "hold", name="uq_strategy_perf"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    strategy: Mapped[str] = mapped_column(String(32), index=True)
+    basis: Mapped[str] = mapped_column(String(8), default="signal")
+    hold: Mapped[int] = mapped_column(Integer, default=5)
+    sample_n: Mapped[int] = mapped_column(Integer, default=0)
+    win_rate: Mapped[float | None] = mapped_column(Float, nullable=True)
+    mean_ret: Mapped[float | None] = mapped_column(Float, nullable=True)
+    median_ret: Mapped[float | None] = mapped_column(Float, nullable=True)
+    start_date: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    end_date: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    note: Mapped[str] = mapped_column(Text, default="")
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now, onupdate=_now)

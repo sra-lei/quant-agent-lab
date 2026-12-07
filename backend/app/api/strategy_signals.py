@@ -50,6 +50,12 @@ def list_signals(
     }
 
 
+@router.get("/performance")
+def list_performance() -> list[dict[str, Any]]:
+    """各策略历史表现。事件型是逐笔前瞻收益，排序型是回测周期口径，两者不可直接比较。"""
+    return repo.performance()
+
+
 @router.get("/dates")
 def list_dates(limit: int = Query(30, ge=1, le=200)) -> list[dict[str, Any]]:
     return repo.available_dates(limit)
