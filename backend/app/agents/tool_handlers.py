@@ -830,9 +830,11 @@ def _calc_beta(_ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
     sd_a, sd_m = st.pstdev(ra), st.pstdev(rm)
     corr = cov / (sd_a * sd_m) if sd_a > 0 and sd_m > 0 else None
 
-    # 守卫：个股与宽基指数的日收益相关性不应接近 0（实测本地库与指数常常只有 ±0.1），
-    # 这通常意味着两者不同源/不同步。此时 beta 没有意义，宁可拒绝也不输出误导数字。
-    if corr is not None and len(ra) >= 200 and abs(corr) < 0.15:
+    # 守卫：个股与宽基指数的日收益相关性不应接近 0。
+    # 实测本地库个股与沪深300 相关性中位数约 0.33，少数大票接近 0 —— 属于数据源特性，
+    # 不是日期轴错位（本地与复要按日对齐相关 0.993，滞后扫描 0 最优）。
+    # |ρ| < 0.1 视为不同源，直接拒绝；0.1~0.3 仍返回但标注低置信。
+    if corr is not None and len(ra) >= 200 and abs(corr) < 0.1:
         return {
             "error": (f"个股与基准日收益相关性异常低（ρ={corr:.3f}，样本 {len(ra)}），"
                       f"本地行情与指数可能不同源或不同步，已拒绝给出 beta"),
@@ -846,10 +848,14 @@ def _calc_beta(_ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
     stock_total = a[dates[-1]] / a[dates[0]] - 1
     bench_total = m[dates[-1]] / m[dates[0]] - 1
 
+    low_conf = corr is not None and abs(corr) < 0.3
     return {
         "code": code,
         "benchmark": benchmark,
         "benchmark_name": bench_name,
+        "low_confidence": low_conf,
+        "confidence_note": ("与基准相关性偏低（|ρ|<0.3），beta 的解释力有限，"
+                            "应结合个股自身波动与行业属性判断") if low_conf else "",
         "benchmark_source": bench_source,
         "as_of": dates[-1],
         "samples": len(ra),
