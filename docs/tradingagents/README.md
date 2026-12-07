@@ -51,6 +51,33 @@ graph TD
 3. **输出格式固定**：分析师五段式 Markdown（核心观察/关键证据/影响评估/待验证问题），最终风险经理强制输出 **JSON**，便于系统解析入库。
 4. **工具收敛**：不堆工具，用 `get_stock_market_data_unified`、`get_stock_fundamentals_unified` 两个统一入口收敛数据获取。
 
+
+## 三个来源的区别（2026-12-07 补充）
+
+拉了两个仓库核对，先厘清它们不是一回事：
+
+| 来源 | 内容 | 与部署版的关系 |
+|---|---|---|
+| `TauricResearch/TradingAgents`（用户给的链接） | 2026 已重写为 **TypeScript** 研究框架，内置 20 个 agent（equity / macro / quant / risk / dcf-valuation / full-analysis …） | **不是**部署的这套，架构与角色都不同 |
+| `hsliuping/TradingAgents-CN`（community v3.0.3） | Python + LangGraph，`tradingagents/graph/setup.py` 就是本机那套的多空辩论编排 | 同源，部署版是其 Pro 版 |
+| 本机运行日志 | Pro 版实际渲染的提示词与图拓扑 | 最贴近部署版 |
+
+### 从社区仓拿到的补充
+
+- **编排代码**：`tradingagents/graph/setup.py` 的 `GraphSetup` —— 与日志还原的 20 节点 / 29 边一致（Bull/Bear → Research Manager → Trader → Risky/Neutral/Safe → Risk Judge）
+- **12 套内置提示词**：`app/services/system_prompt_seed_service.py`，已导出为 `prompts-community.md`
+  （market / fundamentals / chip_distribution / bull / bear / research_manager / trader / risky / safe / neutral / risk_manager / report_generator）
+
+### 但仍有两处不一致
+
+1. 社区版提示词是**较早的一套**，Pro 版日志里的是合规强化版（禁止买卖建议、证据分层、JSON 收尾）。**以 `prompts.md` 为准，`prompts-community.md` 只作结构参考。**
+2. 社区版 `trader_v2` 的实际内容是「生成用户版研究简报」，并不是交易计划——Pro 版的 `trader` 提示词正文（1032 字符）仍未拿到。
+
+### 结论
+
+想要**编排骨架**：`workflow.json` + `setup.py` 已经够了，可以照搬。
+想要**提示词**：用 `prompts.md`（Pro 实跑版）；`prompts-community.md` 补齐了缺失角色，但版本对不上。
+
 ## 已知缺口
 
 | 缺口 | 原因 |
