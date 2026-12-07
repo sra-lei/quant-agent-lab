@@ -75,6 +75,15 @@ cd frontend
 npm install && npm run dev
 ```
 
+## 测试
+
+```bash
+python3 -m pytest backend/tests -q   # 13 passed
+```
+
+不要用 `unittest discover`（`test_contracts.py` 是 pytest 风格，加载器差异会误报错误）。
+开发/测试/外部编码 Agent 协作的完整约定见 [docs/23-开发与测试约定.md](docs/23-开发与测试约定.md)。
+
 ## 数据源
 
 | 源 | 用途 | 成本 | 备注 |
