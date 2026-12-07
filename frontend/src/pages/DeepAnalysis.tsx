@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
+import { useSearchParams } from 'react-router-dom'
 import {
   Alert,
   Button,
@@ -29,6 +30,11 @@ const STATUS_META: Record<DeepStep['status'], { color: string; text: string }> =
   failed: { color: 'error', text: '失败' },
 }
 
+/** 步骤标签的展示文案 */
+function stepTag(step: DeepStep) {
+  return STATUS_META[step.status]
+}
+
 /** 综合分析排在最前面，其余按后端顺序 */
 function tabItems(steps: DeepStep[]) {
   const sorted = [...steps].sort((a, b) => {
@@ -52,9 +58,9 @@ function tabItems(steps: DeepStep[]) {
             <Alert type="error" showIcon message="这一路分析没有跑出结果" description={s.error} />
           ) : (
             <>
-              <Space size={16} style={{ marginBottom: 12 }}>
+              <Space size={16} wrap style={{ marginBottom: 12 }}>
                 <Text type="secondary">
-                  {s.tokens} tokens · {s.rounds} 轮工具调用
+                  {s.tokens} tokens · {s.rounds} 轮工具调用 · 数据日 {s.data_as_of || '—'}
                 </Text>
                 {s.report_id && (
                   <Text type="secondary" copyable={{ text: s.report_id }}>
@@ -71,10 +77,13 @@ function tabItems(steps: DeepStep[]) {
 }
 
 export default function DeepAnalysis() {
+  // 链接里带 run 参数就能直接打开某次分析，方便收藏/分享
+  const [searchParams, setSearchParams] = useSearchParams()
   const [code, setCode] = useState('')
   const [question, setQuestion] = useState('')
-  const [runId, setRunId] = useState<string | null>(null)
+  const [runId, setRunId] = useState<string | null>(searchParams.get('run'))
   const [activeTab, setActiveTab] = useState<string>('full')
+  const [historyCode, setHistoryCode] = useState('')
 
   const create = useMutation({
     mutationFn: () => api.deepAnalysis({ code, question }),
@@ -97,9 +106,18 @@ export default function DeepAnalysis() {
 
   const history = useQuery({
     queryKey: ['deep-runs'],
-    queryFn: () => api.deepAnalysisRuns(12),
+    queryFn: () => api.deepAnalysisRuns(60, historyCode || undefined),
     refetchInterval: run.data?.status === 'running' ? 10000 : false,
   })
+
+  // 选了哪次分析就同步到地址栏，刷新/收藏都能回到同一份报告
+  useEffect(() => {
+    if (!runId) return
+    if (searchParams.get('run') === runId) return
+    const next = new URLSearchParams(searchParams)
+    next.set('run', runId)
+    setSearchParams(next, { replace: true })
+  }, [runId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // 首次进入时自动打开最近一次分析，省得每次都要从历史里点
   const autoOpened = useRef(false)
@@ -167,7 +185,8 @@ export default function DeepAnalysis() {
             )}
           </Space>
           <Text type="secondary" style={{ fontSize: 12 }}>
-            依次跑：基本面、量化、宏观、风险（并行）→ 综合分析。完整一轮约 3–5 分钟，中途可以切走再回来。
+            依次跑：基本面、量化、宏观、风险（并行）→ 综合分析，一轮约 1–2 分钟。
+            每次运行都会存成一份可长期回看的记录，历史里按代码可查。
           </Text>
         </Space>
       </Card>
@@ -200,11 +219,14 @@ export default function DeepAnalysis() {
             <div>
               <Progress percent={percent} size="small" status={isRunning ? 'active' : 'normal'} />
               <Space wrap size={[8, 8]} style={{ marginTop: 8 }}>
-                {data.steps.map((s) => (
-                  <Tag key={s.key} color={STATUS_META[s.status].color}>
-                    {s.label} · {STATUS_META[s.status].text}
-                  </Tag>
-                ))}
+                {data.steps.map((s) => {
+                  const meta = stepTag(s)
+                  return (
+                    <Tag key={s.key} color={meta.color}>
+                      {s.label} · {meta.text}
+                    </Tag>
+                  )
+                })}
               </Space>
             </div>
 
@@ -223,7 +245,20 @@ export default function DeepAnalysis() {
         </Card>
       )}
 
-      <Card title="历史分析" size="small">
+      <Card
+        title="历史分析"
+        size="small"
+        extra={
+          <Input
+            allowClear
+            size="small"
+            placeholder="按代码筛选"
+            value={historyCode}
+            onChange={(e) => setHistoryCode(e.target.value.trim())}
+            style={{ width: 140 }}
+          />
+        }
+      >
         <List
           size="small"
           dataSource={history.data ?? []}
@@ -243,6 +278,9 @@ export default function DeepAnalysis() {
                 <Text strong>{item.stock_name || item.code}</Text>
                 <Text type="secondary">{item.code}</Text>
                 <Text type="secondary">{item.created_at?.replace('T', ' ')}</Text>
+                <Text type="secondary">
+                  数据日 {item.steps?.[0]?.data_as_of || '—'}
+                </Text>
                 {item.question && <Text type="secondary" ellipsis style={{ maxWidth: 320 }}>{item.question}</Text>}
               </Space>
             </List.Item>

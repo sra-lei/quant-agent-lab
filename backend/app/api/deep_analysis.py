@@ -61,6 +61,29 @@ def _now_iso() -> str:
     return datetime.now().isoformat(timespec="seconds")
 
 
+def _data_as_of(code: str) -> str:
+    """这次分析用到的数据快照日（该股票本地日线的最后一根）。
+
+    缓存按「数据没变就不重算」生效：同一只票、同一交易日、同样的问题，
+    直接复用上次的报告；第二天数据更新，快照日变了，自然重新分析。
+    """
+    import os
+    import sqlite3
+
+    path = os.path.expanduser("~/zvt-home/data/em/em_stock_1d_kdata.db")
+    try:
+        conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=2)
+        try:
+            row = conn.execute(
+                "select max(substr(timestamp, 1, 10)) from stock_1d_kdata where code = ?", (code,)
+            ).fetchone()
+        finally:
+            conn.close()
+        return (row[0] if row and row[0] else "") or datetime.now().strftime("%Y-%m-%d")
+    except Exception:  # noqa: BLE001
+        return datetime.now().strftime("%Y-%m-%d")
+
+
 def _row_to_dict(row: DeepAnalysisRun) -> dict[str, Any]:
     return {
         "run_id": row.run_id,
@@ -121,7 +144,8 @@ def _persist(run_id: str, *, steps: list[dict[str, Any]] | None = None,
 
 
 def _run_one(spec: tuple[str, str, str], code: str, question: str,
-             extra: dict[str, Any] | None = None) -> dict[str, Any]:
+             data_as_of: str = "", extra: dict[str, Any] | None = None,
+             source_reports: list[str] | None = None) -> dict[str, Any]:
     """跑单个智能体，返回步骤快照（不抛异常，失败写进 error）。"""
     key, agent_id, label = spec
     step: dict[str, Any] = {
@@ -134,9 +158,12 @@ def _run_one(spec: tuple[str, str, str], code: str, question: str,
         "tokens": 0,
         "rounds": 0,
         "report_id": None,
+        "data_as_of": data_as_of,
         "started_at": _now_iso(),
         "finished_at": None,
     }
+    if source_reports is not None:
+        step["source_reports"] = list(source_reports)
     try:
         with session_scope() as db:
             config = _load_agent(db, agent_id)
@@ -194,11 +221,13 @@ def _composite_context(steps: list[dict[str, Any]]) -> dict[str, Any]:
 def _worker(run_id: str, code: str, question: str, keys: list[str]) -> None:
     selected = [s for s in ANALYSTS if s[0] in keys]
     want_composite = COMPOSITE[0] in keys
+    data_as_of = _data_as_of(code)
     steps: list[dict[str, Any]] = [
         {
             "key": spec[0], "agent_id": spec[1], "label": spec[2],
             "status": "pending", "output": "", "error": None,
             "tokens": 0, "rounds": 0, "report_id": None,
+            "data_as_of": data_as_of,
             "started_at": None, "finished_at": None,
         }
         for spec in selected
@@ -208,37 +237,51 @@ def _worker(run_id: str, code: str, question: str, keys: list[str]) -> None:
             "key": COMPOSITE[0], "agent_id": COMPOSITE[1], "label": COMPOSITE[2],
             "status": "pending", "output": "", "error": None,
             "tokens": 0, "rounds": 0, "report_id": None,
+            "data_as_of": data_as_of,
             "started_at": None, "finished_at": None,
         })
 
     _persist(run_id, steps=steps)
 
-    # --- 四个分析师并行（LLM 调用是网络等待，本地工具只读）----------------
+    def _index(key: str) -> int:
+        return next(i for i, s in enumerate(steps) if s["key"] == key)
+
+    # --- 四个分析师并行跑（LLM 是网络等待，本地工具只读）--------------------
     if selected:
         with ThreadPoolExecutor(max_workers=3) as pool:
-            futures = {pool.submit(_run_one, spec, code, question): spec for spec in selected}
+            futures = {
+                pool.submit(_run_one, spec, code, question, data_as_of): spec
+                for spec in selected
+            }
             for fut in as_completed(futures):
                 spec = futures[fut]
                 try:
                     done = fut.result()
                 except Exception as exc:  # noqa: BLE001
-                    done = {"key": spec[0], "agent_id": spec[1], "label": spec[2],
-                            "status": "failed", "output": "", "error": str(exc),
-                            "tokens": 0, "rounds": 0, "report_id": None,
-                            "started_at": None, "finished_at": _now_iso()}
-                for i, s in enumerate(steps):
-                    if s["key"] == done["key"]:
-                        steps[i] = done
+                    done = {
+                        "key": spec[0], "agent_id": spec[1], "label": spec[2],
+                        "status": "failed", "output": "", "error": str(exc),
+                        "tokens": 0, "rounds": 0, "report_id": None,
+                        "data_as_of": data_as_of,
+                        "started_at": None, "finished_at": _now_iso(),
+                    }
+                steps[_index(spec[0])] = done
                 _persist(run_id, steps=list(steps))
 
-    # --- 综合分析：读前四份结论，做汇总与冲突裁决 -------------------------
+    # --- 综合分析：读前四份结论，做汇总与冲突裁决 ---------------------------
     if want_composite:
-        idx = next(i for i, s in enumerate(steps) if s["key"] == COMPOSITE[0])
+        idx = _index(COMPOSITE[0])
+        source_ids = [
+            s.get("report_id") for s in steps
+            if s["key"] != COMPOSITE[0] and s.get("status") == "done" and s.get("report_id")
+        ]
         steps[idx]["status"] = "running"
         steps[idx]["started_at"] = _now_iso()
-        _persist(run_id, steps=steps)
-        done = _run_one(COMPOSITE, code, question, extra=_composite_context(steps))
-        steps[idx] = done
+        _persist(run_id, steps=list(steps))
+        steps[idx] = _run_one(
+            COMPOSITE, code, question, data_as_of,
+            extra=_composite_context(steps), source_reports=source_ids,
+        )
         _persist(run_id, steps=list(steps))
 
     oks = [s for s in steps if s["status"] == "done"]
@@ -283,20 +326,22 @@ def create(body: CreateIn) -> dict[str, Any]:
         run_id = row.run_id
 
     threading.Thread(
-        target=_worker, args=(run_id, code, body.question.strip(), keys), daemon=True
+        target=_worker, args=(run_id, code, body.question.strip(), keys), daemon=True,
     ).start()
     return {"run_id": run_id, "code": code, "status": "running"}
 
 
 @router.get("")
-def list_runs(limit: int = Query(20, ge=1, le=100)) -> list[dict[str, Any]]:
+def list_runs(
+    limit: int = Query(20, ge=1, le=200),
+    code: str | None = None,
+) -> list[dict[str, Any]]:
+    """历史分析列表；按代码筛可以长期回看某只票的全部记录。"""
     with session_scope() as db:
-        rows = (
-            db.query(DeepAnalysisRun)
-            .order_by(DeepAnalysisRun.created_at.desc())
-            .limit(limit)
-            .all()
-        )
+        query = db.query(DeepAnalysisRun)
+        if code:
+            query = query.filter(DeepAnalysisRun.code == code)
+        rows = query.order_by(DeepAnalysisRun.created_at.desc()).limit(limit).all()
         return [_row_to_dict(r) for r in rows]
 
 

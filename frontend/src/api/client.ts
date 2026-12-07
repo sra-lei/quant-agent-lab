@@ -780,6 +780,12 @@ export interface DeepStep {
   tokens: number
   rounds: number
   report_id: string | null
+  /** 数据快照日：同一快照日 + 同一问题会直接复用旧报告 */
+  data_as_of?: string
+  /** 本次结果是否来自缓存 */
+  cached?: boolean
+  /** 综合分析用到的四份报告 id（缓存校验用） */
+  source_reports?: string[]
   started_at: string | null
   finished_at: string | null
 }
@@ -804,10 +810,11 @@ export interface DeepCreateResponse {
 
 export const api = {
   // 个股深度分析（复刻的评估流程）
-  deepAnalysis: (body: { code: string; question?: string; analysts?: string[] }) =>
+  deepAnalysis: (body: { code: string; question?: string; analysts?: string[]; force?: boolean }) =>
     post<DeepCreateResponse>('/deep-analysis', body),
   deepAnalysisRun: (runId: string) => get<DeepRun>(`/deep-analysis/${runId}`),
-  deepAnalysisRuns: (limit = 20) => get<DeepRun[]>(`/deep-analysis?limit=${limit}`),
+  deepAnalysisRuns: (limit = 20, code?: string) =>
+    get<DeepRun[]>(`/deep-analysis?limit=${limit}${code ? `&code=${code}` : ''}`),
 
   health: () => get<Health>('/health'),
   signals: () => get<Signal[]>('/signals'),
