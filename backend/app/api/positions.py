@@ -117,7 +117,9 @@ def list_positions(status: str = Query(default="all")) -> dict[str, Any]:
     closed = [i for i in enriched if i["status"] == "closed"]
     market_value = sum(i["market_value"] or 0 for i in holding)
     cost_value = sum(i["cost_value"] or 0 for i in holding)
-    unrealized = sum(i["pnl"] or 0 for i in holding)
+    unrealized = sum(i["pnl"] or 0 for i in holding)          # 净额：扣预估卖出费用
+    unrealized_gross = sum(i["pnl_gross"] or 0 for i in holding)
+    est_fee = sum(i["est_sell_fee"] or 0 for i in holding)
     today = sum(i["today_pnl"] or 0 for i in holding)
     # 部分卖出后持仓仍在 holding，但已实现盈亏已经产生，必须一起算
     realized = sum(i["realized_pnl"] or 0 for i in enriched)
@@ -138,6 +140,9 @@ def list_positions(status: str = Query(default="all")) -> dict[str, Any]:
             "total_assets": round(market_value + cash, 2),
             "cost_value": round(cost_value, 2),
             "unrealized_pnl": round(unrealized, 2),
+            #: 毛浮动盈亏（市值−成本），与净额相差的就是预估卖出费用
+            "unrealized_pnl_gross": round(unrealized_gross, 2),
+            "est_sell_fee": round(est_fee, 2),
             "unrealized_pct": round(unrealized / cost_value * 100, 2) if cost_value else None,
             "today_pnl": round(today, 2),
             "realized_pnl": round(realized, 2),

@@ -10,6 +10,7 @@ import {
   Input,
   InputNumber,
   Modal,
+  Tooltip,
   Popconfirm,
   Space,
   Statistic,
@@ -196,7 +197,11 @@ export default function Positions() {
       width: 140,
       render: (_: unknown, r: Holding) => (
         <div>
-          <div style={{ color: color(r.pnl) }}>{money(r.pnl)}</div>
+          <Tooltip
+            title={`毛浮动盈亏 ${money(r.pnl_gross)} − 预估卖出费用 ${money(r.est_sell_fee)} = ${money(r.pnl)}`}
+          >
+            <div style={{ color: color(r.pnl) }}>{money(r.pnl)}</div>
+          </Tooltip>
           <Text style={{ fontSize: 11, color: color(r.pnl_pct) }}>{pct(r.pnl_pct)}</Text>
         </div>
       ),
@@ -432,7 +437,13 @@ export default function Positions() {
           </div>
           <Statistic title="持仓市值" value={s?.market_value ?? 0} precision={2} prefix="¥" />
           <Statistic
-            title="浮动盈亏"
+            title={
+              <Tooltip
+                title={`毛 ${money(s?.unrealized_pnl_gross ?? 0)} − 预估卖出费用 ${money(s?.est_sell_fee ?? 0)}（与同花顺口径一致）`}
+              >
+                <span>浮动盈亏</span>
+              </Tooltip>
+            }
             value={s?.unrealized_pnl ?? 0}
             precision={0}
             prefix="¥"

@@ -86,8 +86,29 @@ def names(codes: list[str]) -> dict[str, str]:
         return {}
 
 
+#: 卖出成本（与券商/同花顺口径对齐，可按需调整）：
+#: 印花税千分之 0.5（卖出单边）、佣金万分之 1（最低 5 元）、过户费万分之 0.1
+STAMP_DUTY = 0.0005
+COMMISSION_RATE = 0.0001
+COMMISSION_MIN = 5.0
+TRANSFER_FEE = 0.00001
+
+
+def est_sell_fee(market_value: float) -> float:
+    """预估卖出才能拿到的净额要扣的费用（印花税 + 佣金 + 过户费）。"""
+    if market_value <= 0:
+        return 0.0
+    commission = max(COMMISSION_MIN, market_value * COMMISSION_RATE)
+    return round(market_value * (STAMP_DUTY + TRANSFER_FEE) + commission, 2)
+
+
 def enrich(item: dict[str, Any], quote: dict[str, Any] | None) -> dict[str, Any]:
-    """给持仓补上现价、市值、浮动盈亏、今日盈亏。"""
+    """给持仓补上现价、市值、浮动盈亏、今日盈亏。
+
+    浮动盈亏给两个口径：
+    - `pnl_gross`：市值 − 成本（不动手卖出去时的账面盈亏）
+    - `pnl`：再扣掉预估卖出费用（同花顺/券商的「浮动盈亏」通常是这个口径）
+    """
     qty = int(item.get("quantity") or 0)
     cost = float(item.get("avg_cost") or 0)
     price = float(quote["price"]) if quote else None
@@ -95,7 +116,9 @@ def enrich(item: dict[str, Any], quote: dict[str, Any] | None) -> dict[str, Any]
 
     cost_value = qty * cost
     market_value = qty * price if price is not None else None
-    pnl = (market_value - cost_value) if market_value is not None else None
+    pnl_gross = (market_value - cost_value) if market_value is not None else None
+    fee = est_sell_fee(market_value) if market_value is not None else None
+    pnl = (pnl_gross - fee) if (pnl_gross is not None and fee is not None) else None
     pnl_pct = (pnl / cost_value * 100) if pnl is not None and cost_value else None
     today_pnl = qty * (price - prev) if price is not None and prev is not None else None
     to_stop = ((price / float(item["stop_loss"]) - 1) * 100
@@ -108,6 +131,8 @@ def enrich(item: dict[str, Any], quote: dict[str, Any] | None) -> dict[str, Any]
         "price_date": quote["date"] if quote else None,
         "cost_value": round(cost_value, 2),
         "market_value": round(market_value, 2) if market_value is not None else None,
+        "est_sell_fee": fee,
+        "pnl_gross": round(pnl_gross, 2) if pnl_gross is not None else None,
         "pnl": round(pnl, 2) if pnl is not None else None,
         "pnl_pct": round(pnl_pct, 2) if pnl_pct is not None else None,
         "today_pnl": round(today_pnl, 2) if today_pnl is not None else None,

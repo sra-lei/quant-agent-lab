@@ -571,7 +571,12 @@ export interface Holding {
   price_date: string | null
   cost_value: number
   market_value: number | null
+  /** 扣掉预估卖出费用后的浮动盈亏（与同花顺/券商口径一致） */
   pnl: number | null
+  /** 毛浮动盈亏：市值 − 成本 */
+  pnl_gross: number | null
+  /** 预估卖出费用（印花税 + 佣金 + 过户费） */
+  est_sell_fee: number | null
   pnl_pct: number | null
   today_pnl: number | null
   to_stop_pct: number | null
@@ -586,6 +591,8 @@ export interface PositionsSummary {
   total_assets: number | null
   cost_value: number
   unrealized_pnl: number
+  unrealized_pnl_gross: number
+  est_sell_fee: number
   unrealized_pct: number | null
   today_pnl: number
   realized_pnl: number
