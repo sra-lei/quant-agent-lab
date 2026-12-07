@@ -195,6 +195,9 @@ def run_agent(agent_id: str, body: RunAgentIn) -> dict[str, Any]:
         row = db.get(AgentConfigRow, agent_id)
         if row is None:
             raise HTTPException(status_code=404, detail="agent not found")
+        if not row.enabled:
+            # 下线必须是真的下线：不能只在前端隐藏，否则直接调接口还能跑
+            raise HTTPException(status_code=409, detail=f"智能体已下线：{row.name or agent_id}")
         config = _row_to_dict(row)
 
     try:

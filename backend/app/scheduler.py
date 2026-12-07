@@ -185,6 +185,12 @@ def execute_job(job_id: str, trigger_type: str = "schedule") -> None:
             db.flush()
             run_id = record.id
 
+        # 智能体被下线后，即便任务还挂着也不再执行
+        if not agent.enabled:
+            _finish(run_id, job_id, "skipped", started, error=f"智能体已下线：{agent.name}")
+            log.info("智能体已下线，跳过 job=%s agent=%s", job_id, job.agent_id)
+            return
+
         # 定时触发（非手动）只允许在交易日执行：周末与法定节假日直接跳过，
         # 既不烧 token，也不会在历史里留下「周六跑过」的记录。
         if trigger_type == "schedule" and not is_trading_day(started.date().isoformat()):
