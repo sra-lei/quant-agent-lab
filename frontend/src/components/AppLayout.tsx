@@ -59,7 +59,7 @@ export default function AppLayout() {
             <Menu
               theme="dark"
               mode="inline"
-              selectedKeys={[pathname]}
+              selectedKeys={[pathname.startsWith('/deep') ? '/deep' : pathname]}
               openKeys={openKeys}
               onOpenChange={(keys) => setOpenKeys(keys)}
               items={items}

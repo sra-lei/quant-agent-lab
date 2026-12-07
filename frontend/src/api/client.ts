@@ -782,8 +782,6 @@ export interface DeepStep {
   report_id: string | null
   /** 数据快照日：同一快照日 + 同一问题会直接复用旧报告 */
   data_as_of?: string
-  /** 本次结果是否来自缓存 */
-  cached?: boolean
   /** 综合分析用到的四份报告 id（缓存校验用） */
   source_reports?: string[]
   started_at: string | null

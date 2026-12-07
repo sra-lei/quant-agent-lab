@@ -15,6 +15,7 @@ import Runs from './pages/Runs'
 import Reviews from './pages/Reviews'
 import Agents from './pages/Agents'
 import DeepAnalysis from './pages/DeepAnalysis'
+import DeepRunDetail from './pages/DeepRunDetail'
 import Reports from './pages/Reports'
 import Schedules from './pages/Schedules'
 import Providers from './pages/Providers'
@@ -39,6 +40,7 @@ createRoot(document.getElementById('root')!).render(
               <Route path="positions" element={<Positions />} />
               <Route path="agents" element={<Agents />} />
               <Route path="deep" element={<DeepAnalysis />} />
+              <Route path="deep/:runId" element={<DeepRunDetail />} />
               <Route path="settings" element={<Navigate to="/settings/providers" replace />} />
               <Route path="settings/providers" element={<Providers />} />
               <Route path="settings/tools" element={<Tools />} />
