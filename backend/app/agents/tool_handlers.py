@@ -52,13 +52,79 @@ def _bar_to_dict(bar) -> dict:
 
 
 # -------------------------------------------------------------------- handlers
+#: 指数代码 -> (名称, 交易所前缀)。这些代码在 tdx 等 provider 上返回的是坏数据，
+#: 统一走本地指数库（strategy/sync_index_kline.py 同步）。
+INDEX_CODES: dict[str, tuple[str, str]] = {
+    "000300": ("沪深300", "sh"),
+    "000905": ("中证500", "sh"),
+    "000001": ("上证指数", "sh"),
+    "399001": ("深证成指", "sz"),
+    "399006": ("创业板指", "sz"),
+}
+
+
+def _index_bars(code: str, days: int) -> list[dict]:
+    """从本地指数库取日线（升序）。库不存在或无数据时返回空列表。"""
+    import os
+    import sqlite3
+
+    path = os.path.expanduser("~/zvt-home/data/em/em_index_1d_kdata.db")
+    if not os.path.exists(path):
+        return []
+    conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    try:
+        rows = conn.execute(
+            "SELECT substr(timestamp,1,10), open, high, low, close, volume "
+            "FROM index_1d_kdata WHERE code=? ORDER BY timestamp DESC LIMIT ?",
+            (code, days),
+        ).fetchall()
+    except sqlite3.OperationalError:
+        return []
+    finally:
+        conn.close()
+    return [
+        {"date": d, "open": o, "high": h, "low": lo, "close": c, "volume": v}
+        for d, o, h, lo, c, v in reversed(rows)
+    ]
+
+
+def _series_has_jump(rows: list[dict], limit: float = 0.21) -> str | None:
+    """返回首个异常跳变的说明；没有异常返回 None。"""
+    for prev, cur in zip(rows, rows[1:]):
+        a, b = prev.get("close"), cur.get("close")
+        if a and b and a > 0 and abs(b / a - 1) > limit:
+            return f"{cur.get('date')} 较前一日 {b / a - 1:+.1%}"
+    return None
+
+
 def _market_quotes(ctx: ToolContext, args: dict) -> dict:
     code = str(args.get("code") or "").strip()
     if not code:
         return {"error": "缺少参数 code"}
     days = int(args.get("days") or 60)
-    start = ctx.as_of - timedelta(days=days * 2)
 
+    # 指数走本地指数库：provider 对指数代码会返回明显错误的价格序列
+    # （例如 000300 返回 409.6、单日 +20%），不能喂给模型。
+    if code in INDEX_CODES:
+        bars = _index_bars(code, days)
+        if not bars:
+            return {"error": f"本地指数库没有 {code}（{INDEX_CODES[code][0]}）的日线，"
+                             f"请先运行 strategy/sync_index_kline.py"}
+        jump = _series_has_jump(bars)
+        if jump:
+            return {"error": f"指数序列存在异常跳变（{jump}），已拒绝返回",
+                    "diagnostics": {"code": code, "days": len(bars)}}
+        return {
+            "code": code,
+            "name": INDEX_CODES[code][0],
+            "count": len(bars),
+            "last_close": bars[-1]["close"],
+            "recent": _clip_series(bars),
+            "source": "local_index",
+            "as_of": bars[-1]["date"],
+        }
+
+    start = ctx.as_of - timedelta(days=days * 2)
     try:
         bars = ctx.provider.quotes([code], start, ctx.as_of).get(code) or []
     except ProviderError as exc:
@@ -67,11 +133,17 @@ def _market_quotes(ctx: ToolContext, args: dict) -> dict:
     if not bars:
         return {"error": f"{code} 无行情数据"}
 
+    rows = [_bar_to_dict(b) for b in bars]
+    jump = _series_has_jump(rows)
+    if jump:
+        return {"error": f"{code} 的行情序列存在异常跳变（{jump}），已拒绝返回",
+                "diagnostics": {"code": code, "count": len(rows), "source": ctx.provider.name}}
+
     return {
         "code": code,
         "count": len(bars),
         "last_close": bars[-1].close,
-        "recent": _clip_series([_bar_to_dict(b) for b in bars]),
+        "recent": _clip_series(rows),
         "source": ctx.provider.name,
         "as_of": ctx.as_of.isoformat(),
     }
