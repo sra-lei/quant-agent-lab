@@ -246,3 +246,42 @@ tokens 15,596 ｜ 工具调用 11 个 ｜ 输出 5,532 字 ｜ format_ok
 ```
 
 新增 4 项单测（`backend/tests/test_market_guard.py`），全量 32 项通过。
+
+## 行情与数据源分流（2026-12-07 最终版）
+
+### 结论：tdx_wenda 只保留「财务」，行情不再走它
+
+实测三源：
+
+| 能力 | tdx_wenda | tdx_tqlex | 复要 | 本地库 |
+|---|---|---|---|---|
+| 个股行情 | 20 根 / OHLC 全 null / 4.4s | 全字段 / 0.4s | 1s/只 | 1500+ 根 / 毫秒 |
+| 指数行情 | ❌ 000300 返回 409.6 | ❌ 不支持 | ⚠️ 需 .SH | ✅ 800 根 |
+| 财务 | ✅ PE/PB/ROE/营收同比（5 项） | ⚠️ 3 项 | ⚠️ 2 项 | — |
+| 公告 | ❌ | ❌ | ❌ | — |
+
+### 改动
+
+`market.quotes` 路由顺序：
+
+```
+指数代码 → 本地指数库（em_index_1d_kdata.db）
+A 股个股 → 本地不复权日线（em_stock_1d_kdata.db，返回 price_basis="不复权"）
+         → 本地缺失时：tdx_tqlex → 当前 provider
+```
+
+实测：
+
+```
+600519 → 60 根，close=1532.88，OHLC 齐全，source=local_kline，price_basis=不复权
+000300 → 60 根，close=3994.11，source=local_index
+```
+
+**副作用（好的那种）**：智能体拿到的现价从后复权的 13,615 变回真实的 1,532.88，不再有「同一只票两个价格」的困惑。
+
+`market.fundamentals` 保持走 `tdx_wenda`（财务字段最全）。
+
+### 工具页与数据源页
+
+- `TOOL_REQUIRES["market.quotes"]` 改为 `local_quotes`，工具页显示「本地日线优先（缺失回退 tdx_wenda）」，依赖状态按本地库是否存在判定，不再被 provider 状态绑架
+- 数据源页新增「各数据源能力对照（实测）」表格，把上表直接摆在页面上，避免再出现「tqlex 为什么不在工具列表里」这类疑问——它是数据源，不是工具

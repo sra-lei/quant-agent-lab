@@ -326,7 +326,7 @@ def validate_tools(keys: list[str]) -> list[str]:
 #: ⚠️ calc.indicators 名字看起来是纯计算，实现里却要调 provider.quotes 拉行情，
 #:    依赖是 provider —— 这是最容易误判的一条，改依赖前先看 handler。
 TOOL_REQUIRES: dict[str, str | None] = {
-    "market.quotes": "provider",
+    "market.quotes": "local_quotes",
     "market.fundamentals": "provider",
     "market.announcements": "provider",
     "market.breadth": "provider",

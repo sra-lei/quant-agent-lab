@@ -88,6 +88,32 @@ def _index_bars(code: str, days: int) -> list[dict]:
     ]
 
 
+def _local_stock_bars(code: str, days: int) -> list[dict]:
+    """从本地不复权日线库取个股行情（升序）。没有则返回空列表。"""
+    import os
+    import sqlite3
+
+    path = os.path.expanduser("~/zvt-home/data/em/em_stock_1d_kdata.db")
+    if not os.path.exists(path):
+        return []
+    conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    try:
+        rows = conn.execute(
+            "SELECT substr(timestamp,1,10), open, high, low, close, volume, turnover, change_pct "
+            "FROM stock_1d_kdata WHERE code=? ORDER BY timestamp DESC LIMIT ?",
+            (code, days),
+        ).fetchall()
+    except sqlite3.OperationalError:
+        return []
+    finally:
+        conn.close()
+    return [
+        {"date": d, "open": o, "high": h, "low": lo, "close": c,
+         "volume": v, "turnover": t, "change_pct": ch}
+        for d, o, h, lo, c, v, t, ch in reversed(rows)
+    ]
+
+
 def _series_has_jump(rows: list[dict], limit: float = 0.21) -> str | None:
     """返回首个异常跳变的说明；没有异常返回 None。"""
     for prev, cur in zip(rows, rows[1:]):
@@ -124,29 +150,58 @@ def _market_quotes(ctx: ToolContext, args: dict) -> dict:
             "as_of": bars[-1]["date"],
         }
 
+    # A 股个股：本地不复权日线优先（字段全、毫秒级、价格是真实价而非后复权）
+    local = _local_stock_bars(code, days)
+    if local:
+        jump = _series_has_jump(local)
+        if jump:
+            return {"error": f"{code} 的本地行情序列存在异常跳变（{jump}），已拒绝返回",
+                    "diagnostics": {"code": code, "count": len(local), "source": "local_kline"}}
+        return {
+            "code": code,
+            "count": len(local),
+            "last_close": local[-1]["close"],
+            "change_pct": local[-1].get("change_pct"),
+            "recent": _clip_series(local),
+            "source": "local_kline",
+            "price_basis": "不复权",
+            "as_of": local[-1]["date"],
+        }
+
+    # 本地没有时，优先 TQLEX（全字段、快），再回退当前 provider
     start = ctx.as_of - timedelta(days=days * 2)
-    try:
-        bars = ctx.provider.quotes([code], start, ctx.as_of).get(code) or []
-    except ProviderError as exc:
-        return {"error": f"取行情失败：{exc}"}
+    jump_reason: str | None = None
+    for source_name in ("tdx_tqlex", None):
+        try:
+            if source_name:
+                from app.data.registry import get_provider
+                prov = get_provider(source_name)
+            else:
+                prov = ctx.provider
+            bars = prov.quotes([code], start, ctx.as_of).get(code) or []
+        except Exception:  # noqa: BLE001 — 换源失败就继续回退
+            continue
+        if not bars:
+            continue
+        rows = [_bar_to_dict(b) for b in bars]
+        jump = _series_has_jump(rows)
+        if jump:
+            jump_reason = f"{getattr(prov, 'name', source_name or 'provider')}：{jump}"
+            continue
+        return {
+            "code": code,
+            "count": len(bars),
+            "last_close": bars[-1].close,
+            "recent": _clip_series(rows),
+            "source": getattr(prov, "name", source_name or "provider"),
+            "as_of": ctx.as_of.isoformat(),
+        }
 
-    if not bars:
-        return {"error": f"{code} 无行情数据"}
+    if jump_reason:
+        return {"error": f"{code} 的行情序列存在异常跳变（{jump_reason}），已拒绝返回",
+                "diagnostics": {"code": code, "source_chain": "local_kline -> tdx_tqlex -> provider"}}
+    return {"error": f"{code} 无可用行情：本地库无数据，TQLEX 与当前数据源（{ctx.provider.name}）也未返回"}
 
-    rows = [_bar_to_dict(b) for b in bars]
-    jump = _series_has_jump(rows)
-    if jump:
-        return {"error": f"{code} 的行情序列存在异常跳变（{jump}），已拒绝返回",
-                "diagnostics": {"code": code, "count": len(rows), "source": ctx.provider.name}}
-
-    return {
-        "code": code,
-        "count": len(bars),
-        "last_close": bars[-1].close,
-        "recent": _clip_series(rows),
-        "source": ctx.provider.name,
-        "as_of": ctx.as_of.isoformat(),
-    }
 
 
 def _market_fundamentals(ctx: ToolContext, args: dict) -> dict:

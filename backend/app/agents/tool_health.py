@@ -154,6 +154,19 @@ def _fs_state() -> dict[str, Any]:
     return {"ok": True, "detail": "reports/ 可写"}
 
 
+def _local_quotes_state(provider_state: dict[str, Any]) -> dict[str, Any]:
+    """本地日线库是否可用；不可用时明确说明会回退到当前数据源。"""
+    import os
+
+    path = os.path.expanduser("~/zvt-home/data/em/em_stock_1d_kdata.db")
+    if os.path.exists(path):
+        size_mb = round(os.path.getsize(path) / 1e6)
+        return {"ok": True, "detail": "本地不复权日线库 %s MB（缺失时回退 %s）"
+                                      % (size_mb, settings.data_provider)}
+    return {"ok": provider_state["ok"],
+            "detail": "本地日线库不存在，回退 %s：%s" % (settings.data_provider, provider_state["detail"])}
+
+
 def dependency_state(probe_provider_health: bool = True) -> dict[str, dict[str, Any]]:
     """四类依赖的当前状态。"""
     active = settings.data_provider
@@ -174,8 +187,12 @@ def dependency_state(probe_provider_health: bool = True) -> dict[str, dict[str, 
     else:
         fuyao_state = {"ok": True, "detail": "fuyao（未探测）"}
 
+    # 行情已改为「本地不复权日线优先」，价格是真实价而非后复权，缺失时才回退 provider
+    local_state = _local_quotes_state(provider_state)
+
     return {
         "provider": provider_state,
+        "local_quotes": local_state,
         "zvt_local": _zvt_state(),
         "llm": _llm_state(),
         "filesystem": _fs_state(),
@@ -192,6 +209,8 @@ def _requires_label(required: str | None, deps: dict[str, dict[str, Any]]) -> st
     """
     if required is None:
         return "无"
+    if required == "local_quotes":
+        return "本地日线优先（缺失回退 %s）" % settings.data_provider
     if required == "provider":
         return "数据源（%s）" % settings.data_provider
     if required == "zvt_local":

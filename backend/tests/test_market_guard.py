@@ -48,9 +48,10 @@ def test_series_has_jump_passes_normal_series():
 
 def test_market_quotes_rejects_broken_provider_series():
     """provider 返回单日 +30% 的坏序列时，必须报错而不是把数字交给模型。"""
+    # 用一个本地库里不存在的代码，逼它走 provider 分支
     ctx = th.ToolContext(provider=_Provider([_Bar("2026-12-01", 100.0), _Bar("2026-12-02", 130.0)]),
                          as_of=date(2026, 12, 7))
-    out = th._market_quotes(ctx, {"code": "600519", "days": 10})
+    out = th._market_quotes(ctx, {"code": "999999", "days": 10})
     assert "error" in out
     assert "异常跳变" in out["error"]
 
@@ -64,3 +65,21 @@ def test_market_quotes_routes_index_to_local_db():
     assert out["count"] > 0
     assert out["last_close"] > 1000  # 沪深300 是千点级
     assert out.get("name") == "沪深300"
+
+
+RAW_DB = os.path.expanduser("~/zvt-home/data/em/em_stock_1d_kdata.db")
+
+
+@pytest.mark.skipif(not os.path.exists(RAW_DB), reason="本地不复权日线库不存在")
+def test_market_quotes_prefers_local_kline_for_stock():
+    """A 股个股走本地不复权日线：全字段、真实价（不是后复权的十倍价）。"""
+    ctx = th.ToolContext(provider=_Provider([]), as_of=date(2026, 12, 7))
+    out = th._market_quotes(ctx, {"code": "600519", "days": 60})
+    assert out.get("source") == "local_kline"
+    assert out["count"] >= 20
+    assert out.get("price_basis") == "不复权"
+    last = out["recent"][-1]
+    for field in ("open", "high", "low", "close"):
+        assert last.get(field) is not None
+    # 后复权价在 1 万以上，真实价应在千元级
+    assert out["last_close"] < 5000

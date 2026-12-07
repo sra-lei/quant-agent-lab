@@ -1,13 +1,31 @@
 import { useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { Alert, Button, Card, Space, Tag, Typography, message } from 'antd'
+import { Alert, Button, Card, Space, Table, Tag, Typography, message } from 'antd'
 
 import { api, type ProviderInfo } from '../api/client'
 import HealthDot from '../components/HealthDot'
 
 const { Text, Paragraph } = Typography
 
+// 实测能力矩阵：来自 2026-12-07 的三源对比（见 docs/27）
+const CAPABILITY_ROWS = [
+  { key: '行情（个股）', wenda: '⚠️ 20 根 / OHLC 全 null / 4.4s', tqlex: '✅ 全字段 / 0.4s', fuyao: '✅ 1s/只', local: '✅ 1500+ 根 / 毫秒' },
+  { key: '行情（指数）', wenda: '❌ 000300 返回 409.6', tqlex: '❌ 不支持', fuyao: '⚠️ 需 .SH 后缀', local: '✅ 800 根' },
+  { key: '财务', wenda: '✅ PE/PB/ROE/营收同比（5 项）', tqlex: '⚠️ PE/PB（3 项）', fuyao: '⚠️ PE（2 项）', local: '—' },
+  { key: '公告', wenda: '❌ 无此接口', tqlex: '❌ 无此接口', fuyao: '❌ 未开放', local: '—' },
+  { key: '市场宽度', wenda: '❌', tqlex: '❌', fuyao: '✅ 优先使用', local: '✅ 本地聚合' },
+]
+
+const CAP_COLUMNS = [
+  { title: '能力', dataIndex: 'key', width: 130 },
+  { title: 'tdx_wenda', dataIndex: 'wenda' },
+  { title: 'tdx_tqlex', dataIndex: 'tqlex' },
+  { title: '复要', dataIndex: 'fuyao' },
+  { title: '本地库', dataIndex: 'local' },
+]
+
 export default function Providers() {
+
   const [providerProbe, setProviderProbe] = useState<Record<string, boolean | null>>({})
   const [providerLatency, setProviderLatency] = useState<Record<string, number | null>>({})
 
@@ -44,6 +62,19 @@ export default function Providers() {
         {providersQ.error && (
           <Alert type="error" showIcon message="读取失败" description={String(providersQ.error)} />
         )}
+        <Card size="small" title="各数据源能力对照（实测）">
+          <Table
+            size="small"
+            pagination={false}
+            rowKey="key"
+            columns={CAP_COLUMNS}
+            dataSource={CAPABILITY_ROWS}
+          />
+          <Paragraph type="secondary" style={{ marginTop: 8, marginBottom: 0, fontSize: 12 }}>
+            注：<code>market.quotes</code> 已改为「本地不复权日线优先」——现价真实、字段齐全、毫秒级，
+            本地缺失时才回退当前数据源；指数一律走本地指数库。
+          </Paragraph>
+        </Card>
         {providers.map((p: ProviderInfo) => {
           const probed = providerProbe[p.name]
           const ok = probed === undefined ? p.ok : probed
