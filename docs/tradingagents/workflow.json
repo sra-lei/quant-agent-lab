@@ -1,0 +1,295 @@
+{
+  "name": "default_analysis",
+  "source": "system_preset",
+  "nodes": [
+    {
+      "id": "start",
+      "label": ""
+    },
+    {
+      "id": "parallel_analysts",
+      "label": ""
+    },
+    {
+      "id": "index_analyst",
+      "label": ""
+    },
+    {
+      "id": "sector_analyst",
+      "label": ""
+    },
+    {
+      "id": "market_analyst",
+      "label": "市场分析师"
+    },
+    {
+      "id": "fundamentals_analyst",
+      "label": "基本面分析师"
+    },
+    {
+      "id": "news_analyst",
+      "label": ""
+    },
+    {
+      "id": "social_analyst",
+      "label": ""
+    },
+    {
+      "id": "merge_analysts",
+      "label": ""
+    },
+    {
+      "id": "debate",
+      "label": ""
+    },
+    {
+      "id": "bull_researcher",
+      "label": "看多研究员 🐂"
+    },
+    {
+      "id": "bear_researcher",
+      "label": "看空研究员 🐻"
+    },
+    {
+      "id": "research_manager",
+      "label": "研究经理"
+    },
+    {
+      "id": "trader",
+      "label": "交易员"
+    },
+    {
+      "id": "risk_debate",
+      "label": ""
+    },
+    {
+      "id": "risky_analyst",
+      "label": "激进分析师 🔥"
+    },
+    {
+      "id": "safe_analyst",
+      "label": "保守分析师 🛡️"
+    },
+    {
+      "id": "neutral_analyst",
+      "label": "中性分析师 ⚖️"
+    },
+    {
+      "id": "risk_manager",
+      "label": "风险经理（裁判）"
+    },
+    {
+      "id": "end",
+      "label": ""
+    }
+  ],
+  "edges": [
+    {
+      "id": "e_start",
+      "from": "start",
+      "to": "parallel_analysts"
+    },
+    {
+      "id": "e_p0",
+      "from": "parallel_analysts",
+      "to": "index_analyst"
+    },
+    {
+      "id": "e_p1",
+      "from": "parallel_analysts",
+      "to": "sector_analyst"
+    },
+    {
+      "id": "e_p2",
+      "from": "parallel_analysts",
+      "to": "market_analyst"
+    },
+    {
+      "id": "e_p3",
+      "from": "parallel_analysts",
+      "to": "fundamentals_analyst"
+    },
+    {
+      "id": "e_p4",
+      "from": "parallel_analysts",
+      "to": "news_analyst"
+    },
+    {
+      "id": "e_p5",
+      "from": "parallel_analysts",
+      "to": "social_analyst"
+    },
+    {
+      "id": "e_m0",
+      "from": "index_analyst",
+      "to": "merge_analysts"
+    },
+    {
+      "id": "e_m1",
+      "from": "sector_analyst",
+      "to": "merge_analysts"
+    },
+    {
+      "id": "e_m2",
+      "from": "market_analyst",
+      "to": "merge_analysts"
+    },
+    {
+      "id": "e_m3",
+      "from": "fundamentals_analyst",
+      "to": "merge_analysts"
+    },
+    {
+      "id": "e_m4",
+      "from": "news_analyst",
+      "to": "merge_analysts"
+    },
+    {
+      "id": "e_m5",
+      "from": "social_analyst",
+      "to": "merge_analysts"
+    },
+    {
+      "id": "e_debate",
+      "from": "merge_analysts",
+      "to": "debate"
+    },
+    {
+      "id": "e_d1",
+      "from": "debate",
+      "to": "bull_researcher"
+    },
+    {
+      "id": "e_d2",
+      "from": "debate",
+      "to": "bear_researcher"
+    },
+    {
+      "id": "e_d3",
+      "from": "bull_researcher",
+      "to": "debate"
+    },
+    {
+      "id": "e_d4",
+      "from": "bear_researcher",
+      "to": "debate"
+    },
+    {
+      "id": "e_mgr",
+      "from": "debate",
+      "to": "research_manager"
+    },
+    {
+      "id": "e_trader",
+      "from": "research_manager",
+      "to": "trader"
+    },
+    {
+      "id": "e_to_risk_debate",
+      "from": "trader",
+      "to": "risk_debate"
+    },
+    {
+      "id": "e_rd1",
+      "from": "risk_debate",
+      "to": "risky_analyst"
+    },
+    {
+      "id": "e_rd2",
+      "from": "risk_debate",
+      "to": "safe_analyst"
+    },
+    {
+      "id": "e_rd3",
+      "from": "risk_debate",
+      "to": "neutral_analyst"
+    },
+    {
+      "id": "e_rd4",
+      "from": "risky_analyst",
+      "to": "risk_debate"
+    },
+    {
+      "id": "e_rd5",
+      "from": "safe_analyst",
+      "to": "risk_debate"
+    },
+    {
+      "id": "e_rd6",
+      "from": "neutral_analyst",
+      "to": "risk_debate"
+    },
+    {
+      "id": "e_risk_judge",
+      "from": "risk_debate",
+      "to": "risk_manager"
+    },
+    {
+      "id": "e_end",
+      "from": "risk_manager",
+      "to": "end"
+    }
+  ],
+  "observed_sequence": [
+    {
+      "node": "fundamentals_analyst",
+      "label": "基本面分析师"
+    },
+    {
+      "node": "market_analyst",
+      "label": "市场分析师"
+    },
+    {
+      "node": "fundamentals_analyst",
+      "label": "基本面分析师"
+    },
+    {
+      "node": "market_analyst",
+      "label": "市场分析师"
+    },
+    {
+      "node": "bull_researcher",
+      "label": "看多研究员 🐂"
+    },
+    {
+      "node": "bear_researcher",
+      "label": "看空研究员 🐻"
+    },
+    {
+      "node": "research_manager",
+      "label": "研究经理"
+    },
+    {
+      "node": "trader",
+      "label": "交易员"
+    },
+    {
+      "node": "risky_analyst",
+      "label": "激进分析师 🔥"
+    },
+    {
+      "node": "safe_analyst",
+      "label": "保守分析师 🛡️"
+    },
+    {
+      "node": "neutral_analyst",
+      "label": "中性分析师 ⚖️"
+    },
+    {
+      "node": "risky_analyst",
+      "label": "激进分析师 🔥"
+    },
+    {
+      "node": "safe_analyst",
+      "label": "保守分析师 🛡️"
+    },
+    {
+      "node": "neutral_analyst",
+      "label": "中性分析师 ⚖️"
+    },
+    {
+      "node": "risk_manager",
+      "label": "风险经理（裁判）"
+    }
+  ]
+}
