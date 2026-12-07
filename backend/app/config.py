@@ -64,6 +64,10 @@ class Settings:
 
     # --- data providers ----------------------------------------------------
     data_provider: str = field(default_factory=lambda: _env("DATA_PROVIDER", "mock"))
+    #: 持仓成本是否把买入手续费计入。true=摊薄成本（券商常见）；false=成交均价
+    position_cost_includes_fee: bool = field(
+        default_factory=lambda: _env("POSITION_COST_INCLUDES_FEE", "true").lower() in ("1", "true", "yes")
+    )
     tdx_mcp_endpoint: str = field(default_factory=lambda: _env("TDX_MCP_ENDPOINT"))
     tdx_mcp_token: str = field(default_factory=lambda: _env("TDX_MCP_TOKEN"))
     #: 通达信 TQLEX 结构化 HTTP API（与 MCP 端点不是同一个东西）

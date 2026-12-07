@@ -16,6 +16,7 @@ from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import desc
 
+from app.config import settings
 from app.db.models import CashFlow, Position, PositionTrade
 from app.db.session import session_scope
 from app.repo import positions as repo
@@ -167,7 +168,9 @@ def create_position(body: CreateIn) -> dict[str, Any]:
             position_id=pid, stock_code=code, stock_name=name, status="holding",
             open_date=body.open_date,
             # 建仓也要把手续费摊进成本，否则和后续加仓口径不一致
-            avg_cost=round((body.price * body.quantity + body.fee) / body.quantity, 3),
+            avg_cost=round(
+                (body.price * body.quantity + (body.fee if settings.position_cost_includes_fee else 0.0))
+                / body.quantity, 3),
             quantity=body.quantity,
             initial_quantity=body.quantity, realized_pnl=0.0,
             stop_loss=body.stop_loss, target_price=body.target_price, note=body.note,
@@ -257,7 +260,8 @@ def add_position(position_id: str, body: TradeIn) -> dict[str, Any]:
         cost_before = float(row.avg_cost or 0)
         qty_after = qty_before + body.quantity
         row.avg_cost = round(
-            (cost_before * qty_before + body.price * body.quantity + body.fee) / qty_after, 3
+            (cost_before * qty_before + body.price * body.quantity
+             + (body.fee if settings.position_cost_includes_fee else 0.0)) / qty_after, 3
         )
         row.quantity = qty_after
         row.initial_quantity = int(row.initial_quantity or 0) + body.quantity
@@ -316,7 +320,8 @@ def _recalc(db, row: Position) -> None:
     for t in trades:
         if t.side == "buy":
             new_qty = qty + t.quantity
-            avg = (avg * qty + t.price * t.quantity + (t.fee or 0.0)) / new_qty if new_qty else 0.0
+            fee_part = (t.fee or 0.0) if settings.position_cost_includes_fee else 0.0
+            avg = (avg * qty + t.price * t.quantity + fee_part) / new_qty if new_qty else 0.0
             qty = new_qty
             initial += t.quantity
         else:
