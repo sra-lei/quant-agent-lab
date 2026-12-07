@@ -364,3 +364,33 @@ class ScheduledJobRun(Base):
     report_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     tokens: Mapped[int] = mapped_column(Integer, default=0)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class StrategySignal(Base):
+    """多策略统一信号。一行 = 某策略在某交易日筛出的一个标的。
+
+    同一标的可被多个策略命中，靠 (strategy, trade_date, code) 唯一约束保证幂等；
+    跨策略聚合（多标签）在查询层做，不在这里冗余。
+    """
+
+    __tablename__ = "strategy_signals"
+    __table_args__ = (UniqueConstraint("strategy", "trade_date", "code", name="uq_strategy_signal"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    #: 策略 key，见 app.strategy.catalog.STRATEGIES
+    strategy: Mapped[str] = mapped_column(String(32), index=True)
+    #: event（事件触发）/ ranking（排序候选）
+    kind: Mapped[str] = mapped_column(String(8), default="event")
+    trade_date: Mapped[str] = mapped_column(String(16), index=True)
+    code: Mapped[str] = mapped_column(String(16), index=True)
+    name: Mapped[str] = mapped_column(String(64), default="")
+    score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    rank: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    percentile: Mapped[float | None] = mapped_column(Float, nullable=True)
+    trigger: Mapped[str] = mapped_column(String(64), default="")
+    #: 结构化证据（JSON 字符串），前端展开可见——这是「不是黑盒」的落点
+    evidence: Mapped[str] = mapped_column(Text, default="{}")
+    params: Mapped[str] = mapped_column(Text, default="{}")
+    #: 数据截止日，用于复现
+    as_of: Mapped[str] = mapped_column(String(16), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)

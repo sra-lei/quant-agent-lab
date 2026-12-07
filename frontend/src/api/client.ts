@@ -651,6 +651,49 @@ export interface StrategySignal {
   signal_date: string | null
 }
 
+// ---------------------------------------------------------------- 多策略信号
+export type StrategyStatus = 'falsified' | 'partial' | 'unverified'
+
+export interface StrategyTag {
+  strategy: string
+  label: string
+  kind: 'event' | 'ranking'
+  status: StrategyStatus
+  score: number | null
+  rank: number | null
+  percentile: number | null
+  trigger: string
+  evidence: Record<string, unknown>
+}
+
+export interface MultiStrategyItem {
+  code: string
+  name: string
+  trade_date: string
+  tags: StrategyTag[]
+  strategy_count: number
+  best_score: number | null
+  best_rank: number | null
+}
+
+export interface MultiStrategyStrategy {
+  strategy: string
+  label: string
+  kind: 'event' | 'ranking'
+  status: StrategyStatus
+  note: string
+  count: number
+}
+
+export interface MultiStrategyResponse {
+  trade_date: string | null
+  view: 'by_code' | 'flat'
+  count: number
+  multi_hit: number
+  items: MultiStrategyItem[]
+  strategies: MultiStrategyStrategy[]
+}
+
 // ------------------------------------------------------------------ 定时任务
 export interface ScheduleItem {
   job_id: string
@@ -702,6 +745,23 @@ export const api = {
   // 策略信号（当前只有二买一个来源）
   strategySignals: (days = 10, limit = 300) =>
     get<{ count: number; items: StrategySignal[] }>(`/er-mai/signals/recent?days=${days}&limit=${limit}`),
+
+  multiStrategySignals: (params: {
+    date?: string
+    strategy?: string
+    view?: 'by_code' | 'flat'
+    limit?: number
+  } = {}) => {
+    const q = new URLSearchParams()
+    if (params.date) q.set('date', params.date)
+    if (params.strategy) q.set('strategy', params.strategy)
+    if (params.view) q.set('view', params.view)
+    q.set('limit', String(params.limit ?? 300))
+    return get<MultiStrategyResponse>(`/strategy-signals?${q.toString()}`)
+  },
+
+  multiStrategyDates: (limit = 30) =>
+    get<{ trade_date: string; count: number }[]>(`/strategy-signals/dates?limit=${limit}`),
 
   agentMeta: () => get<AgentMeta>('/agents/meta'),
   agents: () => get<AgentConfig[]>('/agents'),
