@@ -26,6 +26,7 @@ from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
 
 from app.agents.config_agent import run_config_agent
+from app.core.trading_calendar import is_trading_day
 from app.api.reports import save_report
 from app.db.models import AgentConfigRow, ScheduledJob, ScheduledJobRun
 from app.db.session import session_scope
@@ -40,6 +41,59 @@ _RUN_LOCK = threading.Lock()
 
 _scheduler: BackgroundScheduler | None = None
 
+#: 标准 cron 的周字段从周日=0 开始；APScheduler 从周一=0 开始。
+#: 直接 from_crontab 会让 `1-5` 变成「周二~周六」——周六照跑、周一不跑。
+_UNIX_TO_APS_WEEKDAY = {0: 6, 1: 0, 2: 1, 3: 2, 4: 3, 5: 4, 6: 5}
+_WEEKDAY_NAMES = {"sun": 0, "mon": 1, "tue": 2, "wed": 3, "thu": 4, "fri": 5, "sat": 6}
+
+
+def _dow_to_unix_set(field: str) -> set[int] | None:
+    """把 cron 周字段展开成「周日=0」的集合；`*` 返回 None 表示不过滤。"""
+    if field.strip() == "*":
+        return None
+    days: set[int] = set()
+    for token in field.split(","):
+        token = token.strip().lower()
+        if not token:
+            continue
+        step = 1
+        if "/" in token:
+            token, step_s = token.split("/", 1)
+            step = int(step_s)
+        def _num(s: str) -> int:
+            s = s.strip()
+            return int(s) if s.isdigit() else _WEEKDAY_NAMES[s]
+        if token in ("*", "?"):
+            lo, hi = 0, 6
+        elif "-" in token:
+            a, b = token.split("-", 1)
+            lo, hi = _num(a), _num(b)
+        else:
+            lo = hi = _num(token)
+        if lo <= hi:
+            days.update(range(lo, hi + 1, step))
+        else:  # 跨周范围，如 fri-sun
+            days.update(list(range(lo, 7)) + list(range(0, hi + 1))[::step])
+    return days
+
+
+def cron_trigger(expr: str) -> CronTrigger:
+    """标准 5 段 cron（时区 Asia/Shanghai）→ APScheduler 触发器。
+
+    唯一差异是周字段的编号起点，这里显式换算，其余字段原样交给 APScheduler。
+    """
+    parts = (expr or "").strip().split()
+    if len(parts) != 5:
+        raise ValueError("cron 需要 5 段：分 时 日 月 周，例如 30 15 * * 1-5")
+    days = _dow_to_unix_set(parts[4])
+    if days is None:
+        dow = "*"
+    else:
+        dow = ",".join(str(_UNIX_TO_APS_WEEKDAY[d]) for d in sorted(days))
+    return CronTrigger.from_crontab(
+        f"{parts[0]} {parts[1]} {parts[2]} {parts[3]} {dow}", timezone=TZ
+    )
+
 
 # ------------------------------------------------------------------ validation
 def validate_cron(expr: str) -> str:
@@ -48,7 +102,9 @@ def validate_cron(expr: str) -> str:
     if len(expr.split()) != 5:
         raise ValueError("cron 需要 5 段：分 时 日 月 周，例如 30 15 * * 1-5")
     try:
-        CronTrigger.from_crontab(expr, timezone=TZ)
+        cron_trigger(expr)
+    except ValueError:
+        raise
     except Exception as exc:  # noqa: BLE001 - 统一转成可读错误
         raise ValueError(f"cron 表达式不合法：{exc}") from exc
     return expr
@@ -129,6 +185,13 @@ def execute_job(job_id: str, trigger_type: str = "schedule") -> None:
             db.flush()
             run_id = record.id
 
+        # 定时触发（非手动）只允许在交易日执行：周末与法定节假日直接跳过，
+        # 既不烧 token，也不会在历史里留下「周六跑过」的记录。
+        if trigger_type == "schedule" and not is_trading_day(started.date().isoformat()):
+            log.info("非交易日，跳过 job=%s date=%s", job_id, started.date())
+            _finish(run_id, job_id, "skipped", started, error="非交易日，跳过")
+            return
+
         if not _RUN_LOCK.acquire(blocking=False):
             log.info("已有任务在执行，跳过 job=%s", job_id)
             _finish(run_id, job_id, "busy", started, error="另一个定时任务正在执行，本次跳过")
@@ -186,7 +249,7 @@ def _apply(job: ScheduledJob) -> None:
             _scheduler.remove_job(job.job_id)
         return
     try:
-        trigger = CronTrigger.from_crontab(job.cron, timezone=TZ)
+        trigger = cron_trigger(job.cron)
     except Exception:  # noqa: BLE001 - 脏数据不该让启动失败
         log.exception("cron 不合法，跳过 job=%s cron=%s", job.job_id, job.cron)
         return

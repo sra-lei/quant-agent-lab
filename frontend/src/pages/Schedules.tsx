@@ -40,6 +40,7 @@ const STATUS_META: Record<string, { color: string; text: string }> = {
   success: { color: 'success', text: '成功' },
   failed: { color: 'error', text: '失败' },
   busy: { color: 'warning', text: '跳过（忙）' },
+  skipped: { color: 'default', text: '跳过（非交易日）' },
 }
 
 interface FormValues {
