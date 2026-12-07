@@ -285,3 +285,11 @@ A 股个股 → 本地不复权日线（em_stock_1d_kdata.db，返回 price_basi
 
 - `TOOL_REQUIRES["market.quotes"]` 改为 `local_quotes`，工具页显示「本地日线优先（缺失回退 tdx_wenda）」，依赖状态按本地库是否存在判定，不再被 provider 状态绑架
 - 数据源页新增「各数据源能力对照（实测）」表格，把上表直接摆在页面上，避免再出现「tqlex 为什么不在工具列表里」这类疑问——它是数据源，不是工具
+
+## 数据源列表清理（2026-12-07）
+
+`mock` 不再出现在「数据源」页：`registry.available_providers()` 只返回
+`fuyao / tdx_wenda / tdx_tqlex / wind_mcp`。
+
+`get_provider("mock")` 仍然可用——单测和「未配置任何 provider」时的兜底还依赖它，
+只是不再作为可选项暴露给用户。

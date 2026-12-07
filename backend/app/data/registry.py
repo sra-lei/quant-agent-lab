@@ -31,4 +31,8 @@ def get_provider(name: str | None = None) -> DataProvider:
 
 
 def available_providers() -> list[str]:
-    return ["mock", "fuyao", "tdx_wenda", "tdx_tqlex", "wind_mcp"]
+    """对外可见、可在「数据源」页选择的数据源。
+
+    mock 仍保留在 get_provider() 里（测试与无配置时的兜底），但不再出现在列表中。
+    """
+    return ["fuyao", "tdx_wenda", "tdx_tqlex", "wind_mcp"]
