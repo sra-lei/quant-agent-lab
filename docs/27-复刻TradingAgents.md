@@ -1,0 +1,89 @@
+# 复刻 TauricResearch/TradingAgents（2026-12-07）
+
+## 决策
+
+以用户指定的仓库 [TauricResearch/TradingAgents](https://github.com/TauricResearch/TradingAgents) 为唯一来源，把它的**智能体提示词、工作流、可移植的计算工具**复刻进 quant-agent-lab，用于固定的个股深度分析流程。
+
+复刻的智能体名称统一加前缀 **`【复刻】TA·`**，并写入 `agent_configs.origin = "TauricResearch/TradingAgents"`，前端「智能体」列表用紫色 **复刻** 标签区分。
+
+## 复刻了 5 个智能体
+
+| 名称 | 对应上游 | 工具 |
+|---|---|---|
+| `custom_ta_equity` 【复刻】TA·基本面研究 | `specs/agents/equity.md` | market.quotes / market.fundamentals / market.announcements / calc.risk |
+| `custom_ta_quant` 【复刻】TA·量化研究 | `specs/agents/quant.md` | zvt.kline / calc.indicators / calc.risk / calc.beta / market.breadth |
+| `custom_ta_macro` 【复刻】TA·宏观策略 | `specs/agents/macro.md` | fuyao.index_quotes / market.breadth / zvt.breadth / fuyao.limit_stats / fuyao.hot_stocks |
+| `custom_ta_risk` 【复刻】TA·风险分析 | `specs/agents/risk.md` | calc.risk / calc.beta / zvt.kline / market.fundamentals / market.announcements |
+| `custom_ta_full` 【复刻】TA·个股深度分析 | `specs/skills/full-analysis/SKILL.md` | 上述 12 个工具合并 |
+
+生成脚本：`strategy/seed_replica_agents.py`（可重复执行，按 agent_id upsert）。
+
+## 提示词保留了哪些纪律
+
+上游提示词里最值钱的不是分析框架，而是这四条约束，原样保留并写进每个智能体的 `role`：
+
+1. 每个数字要能说出**来源、口径、日期**，拿不到就说「数据缺失」，不得估算
+2. 区分**数据 / 计算值 / 推断**，计算值要标明是计算
+3. 窗口类指标必须带窗口（「近 250 个交易日」），不能写成无条件结论
+4. 只输出研究结论与证据，**不输出买卖指令、目标价、仓位比例、止损止盈**
+
+## 工具映射
+
+上游 26 个工具里，只有 6 类能在 A 股本地数据上落地；其余如实标注为不可用，不假装存在。
+
+| 上游工具 | 我们的对应 | 状态 |
+|---|---|---|
+| `quote` | `market.quotes` | ✅ |
+| `price_history` | `zvt.kline` | ✅ |
+| `technicals` / `indicators` | `calc.indicators` | ✅ 部分（MA/量比/区间涨跌） |
+| `returns_risk` / `beta` | **`calc.risk` / `calc.beta`（本次移植）** | ✅ 新增 |
+| `markets` / `screen` | `market.breadth` / `fuyao.index_quotes` / `zvt.breadth` | ✅ 部分 |
+| `statements` / `profile` / `estimates` | `market.fundamentals` | ⚠️ 字段不全（财务数据为空） |
+| `filings` / `filing_section` / `news` / `article` | `market.announcements` | ⚠️ 公告源不稳定 |
+| `ownership` / `corporate_actions` / `comps` / `dcf` / `macro_series` / `prediction_markets` / `tauric_view` | — | ❌ 无数据源 |
+
+### 新移植的两个计算工具
+
+对应 `src/tools/risk.ts` 与 `src/tools/correlation.ts`，用本地后复权日线实现：
+
+- **`calc.risk`**：5/20/60/120/250 日收益、年化收益与波动、最大回撤及是否修复、Sharpe / Sortino / Calmar、VaR95 / ES95、最好最差单日
+- **`calc.beta`**：相对基准的 beta、年化 alpha、相关系数、波动率比、共同交易日样本数
+
+两者都只做**可复现计算**，窗口不足时返回 `null` 并说明，不做外推。
+
+## 工作流的现实差异
+
+上游是**并行子智能体**：4 个 specialist 同时开工，主笔汇总。我们的运行时目前是**单智能体串行**，所以：
+
+- `custom_ta_full` 把四个视角写进 7 步工作流，由同一个智能体依次执行（工具调用是真实的）
+- 4 个 specialist 也可以**单独跑**，得到更细的分项结论
+
+要真正并行委派，需要在运行时增加「智能体调用智能体」的能力，列为下一步。
+
+## 已验证
+
+**量化研究**（`custom_ta_quant`，600519）：
+
+```
+耗时 20.7s ｜ tokens 8,348 ｜ 工具调用 5 个全部命中 ｜ format_ok
+```
+
+输出里主动发现了两个工具的价格口径冲突：
+
+> zvt.kline 是后复权价（约 13,000），calc.indicators 的 last_close 是 1,532.88，属另一价格空间，不可跨工具拼比点位
+
+这正是复刻过来的纪律在起作用：**宁可报告口径冲突，也不把两个数强行凑成一个结论**。
+
+**个股深度分析**（`custom_ta_full`，600519）：见运行记录（`/tmp/ta_full_run.json` 与报告页）。
+
+## 已知缺口
+
+1. **无并行委派**：上游的「同时开工四个 specialist」在我们这里是串行
+2. **数据缺口**：财报字段、公告、新闻、股东、同业、宏观序列、预测市场
+3. **口径不统一**：`zvt.kline` 用后复权，`calc.indicators` 走 provider 实时/不复权价，需要在工具层统一或在提示词里持续声明
+
+## 下一步（按优先级）
+
+1. 给运行时加 `agent.call`（智能体互调，限制深度 1），真正复刻并行工作流
+2. 统一价格口径：让 `calc.indicators` 也走本地后复权库，或在返回里显式带 `price_basis`
+3. 补数据：财报（东财接口）、公告（巨潮）、同业（申万行业）

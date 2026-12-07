@@ -123,6 +123,8 @@ export interface AgentConfig {
   output_spec: string
   enabled: boolean
   builtin: boolean
+  /** 来源标识：空=自建；有值=外部复刻 */
+  origin: string
   updated_at: string | null
 }
 
@@ -288,7 +290,7 @@ export interface DashboardPayload {
   }
 }
 
-export type AgentConfigPayload = Omit<AgentConfig, 'agent_id' | 'builtin' | 'updated_at'>
+export type AgentConfigPayload = Omit<AgentConfig, 'agent_id' | 'builtin' | 'origin' | 'updated_at'>
 
 export interface AgentVersion {
   version: number

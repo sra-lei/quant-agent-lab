@@ -237,6 +237,11 @@ export default function Agents() {
               {name}
             </Button>
             {row.builtin && <Tag color="blue">内置</Tag>}
+            {row.origin && (
+              <Tooltip title={`复刻自 ${row.origin}`}>
+                <Tag color="purple">复刻</Tag>
+              </Tooltip>
+            )}
             {!row.enabled && <Tag>已停用</Tag>}
           </Space>
           {/* 角色定位并入名称下方，小一号字、可换行 */}

@@ -131,7 +131,7 @@ class ZvtLocalStore:
     # ------------------------------------------------------------------- kline
     def kline(self, code: str, days: int = 60) -> dict[str, Any]:
         code = str(code).strip()
-        limit = max(5, min(int(days or 60), 250))
+        limit = max(5, min(int(days or 60), 500))
 
         with _ro_connect(self.kline_db) as conn:
             rows = conn.execute(

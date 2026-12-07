@@ -82,6 +82,7 @@ def _row_to_dict(row: AgentConfigRow) -> dict[str, Any]:
         "output_spec": row.output_spec or "",
         "enabled": row.enabled,
         "builtin": row.builtin,
+        "origin": getattr(row, "origin", "") or "",
         "updated_at": row.updated_at.isoformat() if row.updated_at else None,
     }
 

@@ -489,6 +489,165 @@ def _fuyao_dragon_tiger(_ctx: ToolContext, args: dict[str, Any]) -> dict:
     }
 
 
+# --------------------------------------------------- 复刻 TradingAgents 的计算工具
+def _series_returns(closes: list[float]) -> list[float]:
+    out = []
+    for i in range(1, len(closes)):
+        if closes[i - 1] > 0:
+            out.append(closes[i] / closes[i - 1] - 1)
+    return out
+
+
+def _calc_risk(_ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
+    """收益与风险指标（复刻 TradingAgents 的 returns_risk）。
+
+    基于本地后复权日线，按交易日窗口计算；窗口不足的指标返回 None，
+    不做外推、不填补。
+    """
+    import math
+    import statistics as st
+
+    code = str(args.get("code") or "").strip()
+    days = int(args.get("days") or 250)
+    rf = float(args.get("risk_free_annual_pct") or 2.0)
+    if not code:
+        return {"error": "缺少参数 code"}
+
+    from app.repo.zvt_local import default_store
+
+    try:
+        data = default_store().kline(code, days + 1)
+    except RuntimeError as exc:
+        return {"error": str(exc)}
+
+    bars = data.get("bars") or []
+    closes = [float(b["close"]) for b in bars if b.get("close")]
+    if len(closes) < 30:
+        return {"error": f"{code} 日线不足 30 根（实际 {len(closes)}），无法计算风险指标"}
+
+    rets = _series_returns(closes)
+    if not rets:
+        return {"error": f"{code} 无法计算日收益"}
+
+    def window_return(n: int) -> float | None:
+        if len(closes) <= n:
+            return None
+        return round(closes[-1] / closes[-1 - n] - 1, 4)
+
+    vol = st.pstdev(rets) * math.sqrt(242)
+    mean_r = st.fmean(rets)
+    ann_ret = (closes[-1] / closes[0]) ** (242 / len(rets)) - 1 if closes[0] > 0 else None
+
+    # 最大回撤与恢复
+    peak, mdd, peak_i, trough_i = closes[0], 0.0, 0, 0
+    for i, p in enumerate(closes):
+        if p > peak:
+            peak, peak_i = p, i
+        dd = p / peak - 1
+        if dd < mdd:
+            mdd, trough_i = dd, i
+    recovered = closes[-1] >= peak if trough_i else None
+
+    rf_d = rf / 100 / 242
+    excess = [r - rf_d for r in rets]
+    sharpe = (st.fmean(excess) / st.pstdev(excess) * math.sqrt(242)) if st.pstdev(excess) > 0 else None
+    downside = [r for r in rets if r < 0]
+    sortino = None
+    if len(downside) > 1 and st.pstdev(downside) > 0:
+        sortino = st.fmean(excess) / st.pstdev(downside) * math.sqrt(242)
+
+    srt = sorted(rets)
+    k = max(0, int(len(srt) * 0.05) - 1)
+    var95 = srt[k] if srt else None
+    tail = srt[: k + 1]
+    es95 = st.fmean(tail) if tail else None
+
+    return {
+        "code": code,
+        "as_of": bars[-1]["date"],
+        "bars": len(closes),
+        "return_pct": {
+            "5d": window_return(5) and round(window_return(5) * 100, 2),
+            "20d": window_return(20) and round(window_return(20) * 100, 2),
+            "60d": window_return(60) and round(window_return(60) * 100, 2),
+            "120d": window_return(120) and round(window_return(120) * 100, 2),
+            "250d": window_return(250) and round(window_return(250) * 100, 2),
+            "total": round((closes[-1] / closes[0] - 1) * 100, 2),
+        },
+        "annualized_return_pct": round(ann_ret * 100, 2) if ann_ret is not None else None,
+        "annualized_vol_pct": round(vol * 100, 2),
+        "max_drawdown_pct": round(mdd * 100, 2),
+        "drawdown_recovered": recovered,
+        "sharpe": round(sharpe, 2) if sharpe is not None else None,
+        "sortino": round(sortino, 2) if sortino is not None else None,
+        "calmar": round(ann_ret / abs(mdd), 2) if (ann_ret is not None and mdd < 0) else None,
+        "var95_daily_pct": round(var95 * 100, 2) if var95 is not None else None,
+        "es95_daily_pct": round(es95 * 100, 2) if es95 is not None else None,
+        "best_day_pct": round(max(rets) * 100, 2),
+        "worst_day_pct": round(min(rets) * 100, 2),
+        "mean_daily_pct": round(mean_r * 100, 3),
+        "risk_free_annual_pct": rf,
+        "note": "基于后复权日线；年化按 242 个交易日；历史窗口指标不代表未来",
+    }
+
+
+def _calc_beta(_ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
+    """个股相对基准的 beta / alpha / 相关系数（复刻 TradingAgents 的 beta）。"""
+    import math
+    import statistics as st
+
+    code = str(args.get("code") or "").strip()
+    benchmark = str(args.get("benchmark") or "000001").strip()
+    days = int(args.get("days") or 250)
+    if not code:
+        return {"error": "缺少参数 code"}
+
+    from app.repo.zvt_local import default_store
+
+    store = default_store()
+    try:
+        a = {b["date"]: float(b["close"]) for b in store.kline(code, days)["bars"]}
+        m = {b["date"]: float(b["close"]) for b in store.kline(benchmark, days)["bars"]}
+    except RuntimeError as exc:
+        return {"error": str(exc)}
+
+    dates = sorted(set(a) & set(m))
+    if len(dates) < 30:
+        return {"error": f"共同交易日不足 30 天（{len(dates)}），无法计算 beta"}
+
+    ra, rm = [], []
+    for i in range(1, len(dates)):
+        if a[dates[i - 1]] > 0 and m[dates[i - 1]] > 0:
+            ra.append(a[dates[i]] / a[dates[i - 1]] - 1)
+            rm.append(m[dates[i]] / m[dates[i - 1]] - 1)
+    if len(ra) < 30:
+        return {"error": "有效收益样本不足"}
+
+    ca = st.fmean(ra)
+    cm = st.fmean(rm)
+    var_m = st.pvariance(rm)
+    cov = sum((x - ca) * (y - cm) for x, y in zip(ra, rm)) / len(ra)
+    beta = cov / var_m if var_m > 0 else None
+    alpha = (ca - (beta or 0) * cm) * 242 if beta is not None else None
+    sd_a, sd_m = st.pstdev(ra), st.pstdev(rm)
+    corr = cov / (sd_a * sd_m) if sd_a > 0 and sd_m > 0 else None
+    vol_ratio = (sd_a / sd_m) if sd_m > 0 else None
+
+    return {
+        "code": code,
+        "benchmark": benchmark,
+        "as_of": dates[-1],
+        "samples": len(ra),
+        "beta": round(beta, 3) if beta is not None else None,
+        "alpha_annual_pct": round(alpha * 100, 2) if alpha is not None else None,
+        "correlation": round(corr, 3) if corr is not None else None,
+        "volatility_ratio": round(vol_ratio, 3) if vol_ratio else None,
+        "stock_daily_vol_pct": round(sd_a * 100, 3),
+        "benchmark_daily_vol_pct": round(sd_m * 100, 3),
+        "note": "beta 基于日收益对齐后的共同交易日；基准代码须在本地库中存在",
+    }
+
+
 HANDLERS = {
     "market.quotes": _market_quotes,
     "market.fundamentals": _market_fundamentals,
@@ -506,6 +665,8 @@ HANDLERS = {
     "fuyao.dragon_tiger": _fuyao_dragon_tiger,
     "calc.indicators": _calc_indicators,
     "calc.score": _calc_score,
+    "calc.risk": _calc_risk,
+    "calc.beta": _calc_beta,
     "llm.complete": _llm_complete,
     "report.write": _report_write,
 }
@@ -533,3 +694,4 @@ def _truncate(payload: Any, limit: int = 1200) -> Any:
     if len(text) <= limit:
         return payload
     return {"preview": text[:limit] + "…", "truncated": True}
+

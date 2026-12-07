@@ -133,6 +133,36 @@ CATALOG: dict[str, ToolSpec] = {
             "required": ["code"],
         },
     ),
+    "calc.risk": ToolSpec(
+        key="calc.risk",
+        label="收益与风险",
+        description="区间收益、年化收益/波动、最大回撤与恢复、VaR95/ES95、Sharpe/Sortino/Calmar、最好最差单日",
+        params=["code", "days", "risk_free_annual_pct"],
+        args_schema={
+            "type": "object",
+            "properties": {
+                "code": {"type": "string", "description": "股票代码"},
+                "days": {"type": "integer", "description": "回看交易日数，默认 250", "default": 250},
+                "risk_free_annual_pct": {"type": "number", "description": "无风险年化利率%，默认 2.0", "default": 2.0},
+            },
+            "required": ["code"],
+        },
+    ),
+    "calc.beta": ToolSpec(
+        key="calc.beta",
+        label="Beta/相关性",
+        description="个股相对基准的 beta、年化 alpha、相关系数、波动率比",
+        params=["code", "benchmark", "days"],
+        args_schema={
+            "type": "object",
+            "properties": {
+                "code": {"type": "string", "description": "股票代码"},
+                "benchmark": {"type": "string", "description": "基准代码（须在本地库中存在），默认 000001", "default": "000001"},
+                "days": {"type": "integer", "description": "回看交易日数，默认 250", "default": 250},
+            },
+            "required": ["code"],
+        },
+    ),
     "calc.score": ToolSpec(
         key="calc.score",
         label="规则打分",
@@ -301,6 +331,8 @@ TOOL_REQUIRES: dict[str, str | None] = {
     "market.announcements": "provider",
     "market.breadth": "provider",
     "calc.indicators": "provider",
+    "calc.risk": "zvt_local",
+    "calc.beta": "zvt_local",
     "calc.score": None,
     "llm.complete": "llm",
     "report.write": "filesystem",
