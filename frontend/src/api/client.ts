@@ -766,7 +766,49 @@ export interface ScheduleRun {
   error: string | null
 }
 
+
+// ------------------------------------------------------- 个股深度分析
+export type DeepStepStatus = 'pending' | 'running' | 'done' | 'failed'
+
+export interface DeepStep {
+  key: string
+  agent_id: string
+  label: string
+  status: DeepStepStatus
+  output: string
+  error: string | null
+  tokens: number
+  rounds: number
+  report_id: string | null
+  started_at: string | null
+  finished_at: string | null
+}
+
+export interface DeepRun {
+  run_id: string
+  code: string
+  stock_name: string
+  question: string
+  status: 'running' | 'done' | 'partial' | 'failed'
+  steps: DeepStep[]
+  error: string | null
+  created_at: string | null
+  finished_at: string | null
+}
+
+export interface DeepCreateResponse {
+  run_id: string
+  code: string
+  status: string
+}
+
 export const api = {
+  // 个股深度分析（复刻的评估流程）
+  deepAnalysis: (body: { code: string; question?: string; analysts?: string[] }) =>
+    post<DeepCreateResponse>('/deep-analysis', body),
+  deepAnalysisRun: (runId: string) => get<DeepRun>(`/deep-analysis/${runId}`),
+  deepAnalysisRuns: (limit = 20) => get<DeepRun[]>(`/deep-analysis?limit=${limit}`),
+
   health: () => get<Health>('/health'),
   signals: () => get<Signal[]>('/signals'),
   runs: () => get<RunSummary[]>('/runs'),

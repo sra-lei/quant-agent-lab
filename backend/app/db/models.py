@@ -420,3 +420,24 @@ class StrategyPerformance(Base):
     end_date: Mapped[str | None] = mapped_column(String(16), nullable=True)
     note: Mapped[str] = mapped_column(Text, default="")
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now, onupdate=_now)
+
+
+class DeepAnalysisRun(Base):
+    """个股深度分析：一次任务跑完多个智能体，结果按步骤存快照。
+
+    `steps` 是 JSON 数组，每项形如：
+    {"key","agent_id","label","status","output","error","tokens","rounds","report_id"}
+    status: pending / running / done / failed；整单状态：running / done / partial / failed
+    """
+
+    __tablename__ = "deep_analysis_runs"
+
+    run_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    code: Mapped[str] = mapped_column(String(16), index=True)
+    stock_name: Mapped[str] = mapped_column(String(64), default="")
+    question: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(String(16), default="running")
+    steps: Mapped[list] = mapped_column(JSON, default=list)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now, index=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)

@@ -20,6 +20,7 @@ from app.api.schedules import router as schedules_router
 from app.api.strategy_runs import router as strategy_runs_router
 from app.api.strategy_signals import router as strategy_signals_router
 from app.api.positions import router as positions_router
+from app.api.deep_analysis import router as deep_analysis_router
 from app.api.settings import router as settings_router
 from app.api.routes import router
 from app.config import settings
@@ -78,6 +79,7 @@ app.include_router(positions_router)
 app.include_router(dashboard_router)
 app.include_router(er_mai_router)
 app.include_router(settings_router)
+app.include_router(deep_analysis_router)
 
 
 # --------------------------------------------------------------------- serving

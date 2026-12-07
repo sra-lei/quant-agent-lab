@@ -14,6 +14,7 @@ import Positions from './pages/Positions'
 import Runs from './pages/Runs'
 import Reviews from './pages/Reviews'
 import Agents from './pages/Agents'
+import DeepAnalysis from './pages/DeepAnalysis'
 import Reports from './pages/Reports'
 import Schedules from './pages/Schedules'
 import Providers from './pages/Providers'
@@ -37,6 +38,7 @@ createRoot(document.getElementById('root')!).render(
               <Route path="strategies" element={<Strategies />} />
               <Route path="positions" element={<Positions />} />
               <Route path="agents" element={<Agents />} />
+              <Route path="deep" element={<DeepAnalysis />} />
               <Route path="settings" element={<Navigate to="/settings/providers" replace />} />
               <Route path="settings/providers" element={<Providers />} />
               <Route path="settings/tools" element={<Tools />} />

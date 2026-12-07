@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Layout, Menu } from 'antd'
 import {
+  AimOutlined,
   DashboardOutlined,
   ExperimentOutlined,
   FileTextOutlined,
@@ -21,6 +22,7 @@ const items = [
   { key: '/strategies', icon: <ExperimentOutlined />, label: <Link to="/strategies">策略</Link> },
   { key: '/positions', icon: <WalletOutlined />, label: <Link to="/positions">持仓</Link> },
   { key: '/agents', icon: <RobotOutlined />, label: <Link to="/agents">智能体</Link> },
+  { key: '/deep', icon: <AimOutlined />, label: <Link to="/deep">个股分析</Link> },
   { key: '/reports', icon: <FileTextOutlined />, label: <Link to="/reports">报告</Link> },
   {
     key: '/settings',
