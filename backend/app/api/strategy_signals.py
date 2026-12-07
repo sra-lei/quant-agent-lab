@@ -17,6 +17,7 @@ def list_signals(
     date: str | None = None,
     strategy: str | None = None,
     view: Literal["by_code", "flat"] = "by_code",
+    only_new: bool = False,
     limit: int = Query(300, ge=1, le=2000),
 ) -> dict[str, Any]:
     """默认按标的聚合（多策略命中 → 多个标签）；view=flat 返回逐策略平铺。"""
@@ -29,15 +30,21 @@ def list_signals(
     if strategy and strategy not in catalog.STRATEGIES:
         raise HTTPException(status_code=400, detail=f"未知策略: {strategy}")
 
-    items = (repo.aggregate_by_code(date, [strategy] if strategy else None, limit)
-             if view == "by_code"
-             else repo.list_flat(date, strategy, limit))
+    if view == "by_code":
+        agg = repo.aggregate_by_code(date, [strategy] if strategy else None, limit, only_new)
+        items = agg["items"]
+        stats = {k: agg[k] for k in ("total", "multi_hit", "new_count")}
+    else:
+        items = repo.list_flat(date, strategy, limit)
+        stats = {"total": len(items), "multi_hit": 0, "new_count": 0}
 
     return {
         "trade_date": date,
         "view": view,
         "count": len(items),
-        "multi_hit": sum(1 for i in items if i.get("strategy_count", 0) > 1),
+        "total": stats["total"],
+        "multi_hit": stats["multi_hit"],
+        "new_count": stats["new_count"],
         "items": items,
         "strategies": repo.strategies_in(date),
     }

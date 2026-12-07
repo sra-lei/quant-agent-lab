@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Alert, Card, Select, Space, Table, Tabs, Tag, Tooltip, Typography } from 'antd'
+import { Alert, Card, Select, Space, Switch, Table, Tabs, Tag, Tooltip, Typography } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 
 import {
@@ -122,6 +122,7 @@ const multiColumns: ColumnsType<MultiStrategyItem> = [
           )
         })}
         {row.strategy_count > 1 && <Tag color="blue">共振 ×{row.strategy_count}</Tag>}
+        {row.is_new && <Tag color="green">今日新进</Tag>}
       </Space>
     ),
   },
@@ -208,11 +209,12 @@ function OpinionTab() {
 function MultiStrategyTab() {
   const [date, setDate] = useState<string | undefined>(undefined)
   const [strategy, setStrategy] = useState<string | undefined>(undefined)
+  const [onlyNew, setOnlyNew] = useState(false)
 
   const dates = useQuery({ queryKey: ['ms-dates'], queryFn: () => api.multiStrategyDates(30) })
   const { data, isLoading } = useQuery({
-    queryKey: ['ms-signals', date, strategy],
-    queryFn: () => api.multiStrategySignals({ date, strategy, limit: 500 }),
+    queryKey: ['ms-signals', date, strategy, onlyNew],
+    queryFn: () => api.multiStrategySignals({ date, strategy, onlyNew, limit: 1000 }),
   })
 
   const strategyOptions: { value: string; label: string }[] = [
@@ -247,8 +249,13 @@ function MultiStrategyTab() {
           onChange={(v) => setStrategy(v || undefined)}
           options={strategyOptions}
         />
+        <Space size={4}>
+          <Switch size="small" checked={onlyNew} onChange={setOnlyNew} />
+          <Text type="secondary">只看今日新进</Text>
+        </Space>
         <Text type="secondary">
-          共 {data?.count ?? 0} 个标的 · 多策略命中 {data?.multi_hit ?? 0} 个
+          共 {data?.total ?? 0} 个标的 · 多策略命中 {data?.multi_hit ?? 0} 个 · 今日新进{' '}
+          {data?.new_count ?? 0} 个
         </Text>
       </Space>
 

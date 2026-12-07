@@ -674,6 +674,7 @@ export interface MultiStrategyItem {
   strategy_count: number
   best_score: number | null
   best_rank: number | null
+  is_new: boolean
 }
 
 export interface MultiStrategyStrategy {
@@ -689,7 +690,9 @@ export interface MultiStrategyResponse {
   trade_date: string | null
   view: 'by_code' | 'flat'
   count: number
+  total: number
   multi_hit: number
+  new_count: number
   items: MultiStrategyItem[]
   strategies: MultiStrategyStrategy[]
 }
@@ -750,12 +753,14 @@ export const api = {
     date?: string
     strategy?: string
     view?: 'by_code' | 'flat'
+    onlyNew?: boolean
     limit?: number
   } = {}) => {
     const q = new URLSearchParams()
     if (params.date) q.set('date', params.date)
     if (params.strategy) q.set('strategy', params.strategy)
     if (params.view) q.set('view', params.view)
+    if (params.onlyNew) q.set('only_new', 'true')
     q.set('limit', String(params.limit ?? 300))
     return get<MultiStrategyResponse>(`/strategy-signals?${q.toString()}`)
   },

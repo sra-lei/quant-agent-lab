@@ -76,8 +76,11 @@ def list_flat(trade_date: str, strategy: str | None = None,
 
 
 def aggregate_by_code(trade_date: str, strategies: list[str] | None = None,
-                      limit: int = 300) -> list[dict[str, Any]]:
+                      limit: int = 300, only_new: bool = False) -> dict[str, Any]:
     """按标的聚合：一个标的可能被多个策略同时命中，返回 tags 列表。
+
+    `is_new` = 该标的没有出现在上一个有信号的交易日的同一个策略集合里，
+    用于排序型策略回答「今天新进了谁」。
 
     排序：命中策略数多的在前，其次取最高分（事件型无分数时用 rank 补位）。
     """
@@ -86,6 +89,18 @@ def aggregate_by_code(trade_date: str, strategies: list[str] | None = None,
         if strategies:
             q = q.filter(StrategySignal.strategy.in_(strategies))
         rows = q.all()
+
+        prev_date = (
+            db.query(func.max(StrategySignal.trade_date))
+            .filter(StrategySignal.trade_date < trade_date)
+            .scalar()
+        )
+        prev_codes: set[str] = set()
+        if prev_date:
+            pq = db.query(StrategySignal.code).filter(StrategySignal.trade_date == prev_date)
+            if strategies:
+                pq = pq.filter(StrategySignal.strategy.in_(strategies))
+            prev_codes = {c for (c,) in pq.all()}
 
     groups: dict[str, dict[str, Any]] = {}
     for r in rows:
@@ -97,6 +112,7 @@ def aggregate_by_code(trade_date: str, strategies: list[str] | None = None,
             "strategy_count": 0,
             "best_score": None,
             "best_rank": None,
+            "is_new": r.code not in prev_codes,
         })
         item["tags"].append({
             "strategy": r.strategy,
@@ -121,7 +137,15 @@ def aggregate_by_code(trade_date: str, strategies: list[str] | None = None,
         item["best_rank"] = min(ranks) if ranks else None
         item["tags"].sort(key=lambda t: (t["rank"] is None, t["rank"] or 0))
     out.sort(key=lambda x: (-x["strategy_count"], x["best_rank"] if x["best_rank"] is not None else 10**6, x["code"]))
-    return out[:limit]
+    # 统计在截断前算，避免「列表显示新进 51、按新进筛出 132」这种前后不一致
+    stats = {
+        "total": len(out),
+        "multi_hit": sum(1 for i in out if i["strategy_count"] > 1),
+        "new_count": sum(1 for i in out if i["is_new"]),
+    }
+    if only_new:
+        out = [i for i in out if i["is_new"]]
+    return {"items": out[:limit], **stats}
 
 
 def available_dates(limit: int = 30) -> list[dict[str, Any]]:

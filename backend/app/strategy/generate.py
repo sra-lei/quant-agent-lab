@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import sqlite3
 from datetime import date, timedelta
@@ -148,9 +149,94 @@ def gen_zhongshu(trade_date: str, max_break_pct: float = 0.05,
     return out
 
 
+# ------------------------------------------------------------- 排序型（排名类）
+TOP_N = 200
+
+
+def _round4(v: Any) -> float | None:
+    """round 到 4 位小数；None / NaN 保留 None。"""
+    if v is None:
+        return None
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return None
+    if math.isnan(f) or math.isinf(f):
+        return None
+    return round(f, 4)
+
+
+def _gen_ranking(kind: str, trade_date: str, lookback: int) -> list[dict[str, Any]]:
+    """排名型策略公共实现：取 trade_date 分数，降序取前 TOP_N。"""
+    from app.strategy import engine
+
+    start = (date.fromisoformat(trade_date) - timedelta(days=220)).isoformat()
+    _, close, dates = engine.load_prices(start, trade_date)
+    if not dates or trade_date not in dates or close.empty:
+        return []
+
+    score = engine._score(kind, close, lookback)
+    if trade_date not in score.index:
+        return []
+    row = score.loc[trade_date].dropna()
+    if row.empty:
+        return []
+    n = len(row)
+    top = row.nlargest(TOP_N)
+
+    if kind == "lowvol":
+        value = close.pct_change().rolling(lookback).std() * math.sqrt(252) * 100
+        ev_key = f"{lookback}日年化波动率%"
+    else:
+        value = (close / close.shift(lookback) - 1) * 100
+        ev_key = f"{lookback}日涨跌幅%"
+
+    trigger = {
+        "reversal": f"{lookback} 日跌幅居前",
+        "momentum": f"{lookback} 日涨幅居前",
+        "lowvol": f"{lookback} 日波动率最低",
+    }[kind]
+
+    names = _names([c.split("_")[-1] for c in top.index])
+
+    out: list[dict[str, Any]] = []
+    for rank, (eid, s) in enumerate(top.items(), start=1):
+        code = eid.split("_")[-1]
+        out.append({
+            "code": code,
+            "name": names.get(code, ""),
+            "score": _round4(s),
+            "rank": rank,
+            "percentile": round((n - rank) / n * 100, 2),
+            "trigger": trigger,
+            "evidence": {
+                "收盘价": _round4(close.at[trade_date, eid]),
+                "排名": rank,
+                "参与排序标的数": n,
+                ev_key: _round4(value.at[trade_date, eid]),
+            },
+        })
+    return out
+
+
+def gen_reversal(trade_date: str) -> list[dict[str, Any]]:
+    return _gen_ranking("reversal", trade_date, 20)
+
+
+def gen_momentum(trade_date: str) -> list[dict[str, Any]]:
+    return _gen_ranking("momentum", trade_date, 60)
+
+
+def gen_lowvol(trade_date: str) -> list[dict[str, Any]]:
+    return _gen_ranking("lowvol", trade_date, 60)
+
+
 GENERATORS = {
     "ermai": gen_ermai,
     "zhongshu": gen_zhongshu,
+    "reversal": gen_reversal,
+    "momentum": gen_momentum,
+    "lowvol": gen_lowvol,
 }
 
 
