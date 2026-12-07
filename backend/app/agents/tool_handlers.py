@@ -156,21 +156,102 @@ def _market_breadth(ctx: ToolContext, args: dict) -> dict:
     return {"date": on.isoformat(), **breadth.model_dump()}
 
 
+def _ema(values: list[float], n: int) -> list[float]:
+    if not values:
+        return []
+    k = 2 / (n + 1)
+    out = [values[0]]
+    for v in values[1:]:
+        out.append(v * k + out[-1] * (1 - k))
+    return out
+
+
+def _rsi(closes: list[float], n: int = 14) -> float | None:
+    if len(closes) <= n:
+        return None
+    gains, losses = [], []
+    for i in range(1, len(closes)):
+        d = closes[i] - closes[i - 1]
+        gains.append(max(d, 0.0))
+        losses.append(max(-d, 0.0))
+    ag, al = sum(gains[:n]) / n, sum(losses[:n]) / n
+    for i in range(n, len(gains)):
+        ag = (ag * (n - 1) + gains[i]) / n
+        al = (al * (n - 1) + losses[i]) / n
+    if al == 0:
+        return 100.0
+    return round(100 - 100 / (1 + ag / al), 2)
+
+
+def _atr_adx(highs: list[float], lows: list[float], closes: list[float], n: int = 14) -> tuple[float | None, float | None]:
+    if len(closes) <= n + 1:
+        return None, None
+    trs, pdms, ndms = [], [], []
+    for i in range(1, len(closes)):
+        tr = max(highs[i] - lows[i], abs(highs[i] - closes[i - 1]), abs(lows[i] - closes[i - 1]))
+        up = highs[i] - highs[i - 1]
+        dn = lows[i - 1] - lows[i]
+        trs.append(tr)
+        pdms.append(up if (up > dn and up > 0) else 0.0)
+        ndms.append(dn if (dn > up and dn > 0) else 0.0)
+    atr = sum(trs[:n]) / n
+    pdi_sum, ndi_sum = sum(pdms[:n]), sum(ndms[:n])
+    dxs = []
+    for i in range(n, len(trs)):
+        atr = (atr * (n - 1) + trs[i]) / n
+        pdi_sum = (pdi_sum * (n - 1) + pdms[i]) / n
+        ndi_sum = (ndi_sum * (n - 1) + ndms[i]) / n
+        if atr > 0:
+            pdi = 100 * pdi_sum / atr
+            ndi = 100 * ndi_sum / atr
+            if pdi + ndi > 0:
+                dxs.append(100 * abs(pdi - ndi) / (pdi + ndi))
+    adx = None
+    if dxs:
+        adx = dxs[0]
+        for dx in dxs[1:]:
+            adx = (adx * (n - 1) + dx) / n
+    return round(atr, 3), (round(adx, 2) if adx is not None else None)
+
+
 def _calc_indicators(ctx: ToolContext, args: dict) -> dict:
+    """技术指标（复刻 TradingAgents 的 technicals/indicators）。
+
+    优先用本地后复权日线（与 calc.risk / calc.beta 同源），拿不到再退回 provider。
+    指标是过去价格的变换，这里只做描述，不下买卖结论。
+    """
+    import math
+
     code = str(args.get("code") or "").strip()
     window = int(args.get("window") or 20)
     if not code:
         return {"error": "缺少参数 code"}
 
+    basis = "hfq"
     try:
-        bars = ctx.provider.quotes([code], ctx.as_of - timedelta(days=window * 3), ctx.as_of).get(code) or []
-    except ProviderError as exc:
-        return {"error": f"取行情失败：{exc}"}
+        from app.repo.zvt_local import default_store
 
-    closes = [b.close for b in bars]
-    volumes = [b.volume for b in bars]
-    if len(closes) < 6:
-        return {"error": f"{code} 数据不足，无法计算指标"}
+        data = default_store().kline(code, 260)
+        bars = data.get("bars") or []
+        closes = [float(b["close"]) for b in bars]
+        highs = [float(b["high"]) for b in bars]
+        lows = [float(b["low"]) for b in bars]
+        volumes = [float(b["volume"]) for b in bars]
+        as_of = bars[-1]["date"] if bars else None
+    except Exception:  # noqa: BLE001 — 本地库没有则退回 provider
+        basis = "raw"
+        try:
+            bars = ctx.provider.quotes([code], ctx.as_of - timedelta(days=window * 3), ctx.as_of).get(code) or []
+        except ProviderError as exc:
+            return {"error": f"取行情失败：{exc}"}
+        closes = [b.close for b in bars]
+        highs = [b.high for b in bars]
+        lows = [b.low for b in bars]
+        volumes = [b.volume for b in bars]
+        as_of = str(ctx.as_of)
+
+    if len(closes) < 30:
+        return {"error": f"{code} 数据不足（{len(closes)} 根），无法计算完整指标"}
 
     def ma(n: int) -> float | None:
         return round(mean(closes[-n:]), 4) if len(closes) >= n else None
@@ -180,17 +261,72 @@ def _calc_indicators(ctx: ToolContext, args: dict) -> dict:
             return None
         return round(closes[-1] / closes[-1 - n] - 1, 4)
 
+    ema12, ema26 = _ema(closes, 12), _ema(closes, 26)
+    dif = [a - b for a, b in zip(ema12, ema26)]
+    dea = _ema(dif, 9)
+    hist = [(d - e) * 2 for d, e in zip(dif, dea)]
+
+    m20 = ma(20)
+    sd20 = (sum((c - m20) ** 2 for c in closes[-20:]) / 20) ** 0.5 if m20 else None
+    atr, adx = _atr_adx(highs, lows, closes)
+
+    k9 = [100 * (closes[i] - min(lows[i - 8 : i + 1])) / (max(highs[i - 8 : i + 1]) - min(lows[i - 8 : i + 1]))
+          if max(highs[i - 8 : i + 1]) > min(lows[i - 8 : i + 1]) else 50.0
+          for i in range(8, len(closes))]
+    k_now = k9[-1] if k9 else None
+    d_now = mean(k9[-3:]) if len(k9) >= 3 else None
+
+    # 近 30 根内的穿越事件（日期 + 事件），只作证据
+    events: list[dict] = []
+    ma50_series = [mean(closes[i - 49 : i + 1]) if i >= 49 else None for i in range(len(closes))]
+    ma200_series = [mean(closes[i - 199 : i + 1]) if i >= 199 else None for i in range(len(closes))]
+    for i in range(max(1, len(closes) - 30), len(closes)):
+        a, b = ma50_series[i - 1], ma50_series[i]
+        c, d = ma200_series[i - 1], ma200_series[i]
+        if None not in (a, b, c, d):
+            if a <= c and b > d:
+                events.append({"date": bars[i]["date"] if basis == "hfq" else None, "event": "MA50 上穿 MA200（金叉）"})
+            elif a >= c and b < d:
+                events.append({"date": bars[i]["date"] if basis == "hfq" else None, "event": "MA50 下穿 MA200（死叉）"})
+
+    rsi = _rsi(closes)
     avg_vol = mean(volumes[-6:-1]) if len(volumes) >= 6 else 0
     return {
         "code": code,
-        "last_close": closes[-1],
+        "as_of": as_of,
+        "price_basis": basis,
+        "bars": len(closes),
+        "last_close": round(closes[-1], 4),
         "ma5": ma(5),
         "ma10": ma(10),
-        "ma20": ma(20),
+        "ma20": m20,
+        "ma50": ma50_series[-1],
+        "ma200": ma200_series[-1],
+        "close_vs_ma20_pct": round((closes[-1] / m20 - 1) * 100, 2) if m20 else None,
+        "rsi14": rsi,
+        "macd": {
+            "dif": round(dif[-1], 4),
+            "dea": round(dea[-1], 4),
+            "hist": round(hist[-1], 4),
+            "state": "DIF 在 DEA 上方" if dif[-1] > dea[-1] else "DIF 在 DEA 下方",
+        },
+        "boll20": {
+            "mid": m20,
+            "upper": round(m20 + 2 * sd20, 4) if sd20 else None,
+            "lower": round(m20 - 2 * sd20, 4) if sd20 else None,
+        },
+        "atr14": atr,
+        "adx14": adx,
+        "stoch": {"k": round(k_now, 2) if k_now is not None else None,
+                   "d": round(d_now, 2) if d_now is not None else None},
         "ret5": pct(5),
         "ret20": pct(20),
+        "ret60": pct(60),
         "volume_ratio": round(volumes[-1] / avg_vol, 3) if avg_vol else None,
+        "recent_crossings": events[-5:],
         "window": window,
+        "note": "指标为过去价格的变换，属证据而非买卖信号；MA200/ADX 需要足够长的历史，"
+                "数据不足时对应字段为 null",
     }
 
 
