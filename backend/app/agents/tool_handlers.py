@@ -727,25 +727,88 @@ def _calc_risk(_ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _load_index_closes(code: str, days: int) -> dict[str, float]:
+    """从本地指数库取收盘序列；没有则返回空字典。"""
+    import os
+    import sqlite3
+
+    path = os.path.expanduser("~/zvt-home/data/em/em_index_1d_kdata.db")
+    if not os.path.exists(path):
+        return {}
+    conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    try:
+        rows = conn.execute(
+            "SELECT substr(timestamp,1,10), close FROM index_1d_kdata "
+            "WHERE code=? ORDER BY timestamp DESC LIMIT ?",
+            (code, days),
+        ).fetchall()
+    except sqlite3.OperationalError:
+        return {}
+    finally:
+        conn.close()
+    return {d: float(c) for d, c in rows if c}
+
+
+def _series_is_sane(closes: list[float]) -> tuple[bool, str]:
+    """A 股单日涨跌幅不会超过 ±21%（含 ST/新股极端情形）；超出即认为序列有问题。"""
+    if len(closes) < 2:
+        return False, "序列过短"
+    for a, b in zip(closes, closes[1:]):
+        if a <= 0:
+            return False, "存在非正价格"
+        if abs(b / a - 1) > 0.21:
+            return False, f"存在异常日涨跌幅 {b / a - 1:+.1%}"
+    return True, ""
+
+
 def _calc_beta(_ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
-    """个股相对基准的 beta / alpha / 相关系数（复刻 TradingAgents 的 beta）。"""
-    import math
+    """个股相对基准的 beta / alpha / 相关系数（复刻 TradingAgents 的 beta）。
+
+    基准优先从本地指数库取（000300/000905/000001/399001/399006），
+    找不到才退回股票日线库——避免把「平安银行 000001」当成「上证指数」。
+    序列先过 sanity 检查：出现单日 ±21% 以上的异常跳变直接拒绝，不喂给模型。
+    """
     import statistics as st
 
     code = str(args.get("code") or "").strip()
-    benchmark = str(args.get("benchmark") or "000001").strip()
+    benchmark = str(args.get("benchmark") or "000300").strip()
     days = int(args.get("days") or 250)
     if not code:
         return {"error": "缺少参数 code"}
 
     from app.repo.zvt_local import default_store
 
+    index_names = {
+        "000300": "沪深300", "000905": "中证500", "000001": "上证指数",
+        "399001": "深证成指", "399006": "创业板指",
+    }
+
     store = default_store()
     try:
-        a = {b["date"]: float(b["close"]) for b in store.kline(code, days)["bars"]}
-        m = {b["date"]: float(b["close"]) for b in store.kline(benchmark, days)["bars"]}
+        stock_bars = store.kline(code, days)["bars"]
     except RuntimeError as exc:
         return {"error": str(exc)}
+
+    bench_source = "index"
+    bench_closes = _load_index_closes(benchmark, days) if benchmark in index_names else {}
+    bench_name = index_names.get(benchmark, benchmark)
+    if not bench_closes:
+        bench_source = "stock"
+        try:
+            bench_closes = {b["date"]: float(b["close"]) for b in store.kline(benchmark, days)["bars"]}
+            bench_name = benchmark
+        except RuntimeError as exc:
+            return {"error": f"基准不可用：{benchmark}（{exc}）"}
+
+    a = {b["date"]: float(b["close"]) for b in stock_bars}
+    m = bench_closes
+
+    ok_a, why_a = _series_is_sane([a[d] for d in sorted(a)])
+    ok_m, why_m = _series_is_sane([m[d] for d in sorted(m)])
+    if not ok_a:
+        return {"error": f"标的 {code} 价格序列异常：{why_a}"}
+    if not ok_m:
+        return {"error": f"基准 {benchmark} 价格序列异常：{why_m}，已拒绝计算相对收益"}
 
     dates = sorted(set(a) & set(m))
     if len(dates) < 30:
@@ -759,28 +822,47 @@ def _calc_beta(_ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
     if len(ra) < 30:
         return {"error": "有效收益样本不足"}
 
-    ca = st.fmean(ra)
-    cm = st.fmean(rm)
+    ca, cm = st.fmean(ra), st.fmean(rm)
     var_m = st.pvariance(rm)
     cov = sum((x - ca) * (y - cm) for x, y in zip(ra, rm)) / len(ra)
     beta = cov / var_m if var_m > 0 else None
     alpha = (ca - (beta or 0) * cm) * 242 if beta is not None else None
     sd_a, sd_m = st.pstdev(ra), st.pstdev(rm)
     corr = cov / (sd_a * sd_m) if sd_a > 0 and sd_m > 0 else None
-    vol_ratio = (sd_a / sd_m) if sd_m > 0 else None
+
+    # 守卫：个股与宽基指数的日收益相关性不应接近 0（实测本地库与指数常常只有 ±0.1），
+    # 这通常意味着两者不同源/不同步。此时 beta 没有意义，宁可拒绝也不输出误导数字。
+    if corr is not None and len(ra) >= 200 and abs(corr) < 0.15:
+        return {
+            "error": (f"个股与基准日收益相关性异常低（ρ={corr:.3f}，样本 {len(ra)}），"
+                      f"本地行情与指数可能不同源或不同步，已拒绝给出 beta"),
+            "diagnostics": {
+                "code": code, "benchmark": benchmark,
+                "correlation": round(corr, 3), "samples": len(ra),
+                "as_of": dates[-1],
+            },
+        }
+
+    stock_total = a[dates[-1]] / a[dates[0]] - 1
+    bench_total = m[dates[-1]] / m[dates[0]] - 1
 
     return {
         "code": code,
         "benchmark": benchmark,
+        "benchmark_name": bench_name,
+        "benchmark_source": bench_source,
         "as_of": dates[-1],
         "samples": len(ra),
         "beta": round(beta, 3) if beta is not None else None,
         "alpha_annual_pct": round(alpha * 100, 2) if alpha is not None else None,
         "correlation": round(corr, 3) if corr is not None else None,
-        "volatility_ratio": round(vol_ratio, 3) if vol_ratio else None,
+        "stock_total_return_pct": round(stock_total * 100, 2),
+        "benchmark_total_return_pct": round(bench_total * 100, 2),
+        "excess_return_pct": round((stock_total - bench_total) * 100, 2),
         "stock_daily_vol_pct": round(sd_a * 100, 3),
         "benchmark_daily_vol_pct": round(sd_m * 100, 3),
-        "note": "beta 基于日收益对齐后的共同交易日；基准代码须在本地库中存在",
+        "note": "beta 基于日收益对齐后的共同交易日；基准取自本地指数库（不存在时回退股票日线）；"
+                "出现单日 ±21% 以上异常跳变的序列会被拒绝",
     }
 
 
