@@ -5,6 +5,11 @@
 - 工作流：specs/skills/full-analysis/SKILL.md
 - 计算工具：src/tools/{risk,correlation}.ts（已按 A 股本地日线移植为 calc.risk / calc.beta）
 
+提示词来源（2026-12-08 切换）：
+- 基本面 / 量化 / 风险 / 主笔  ←  **Pro 版**（本机 Pro 部署日志还原，见 docs/tradingagents/prompts.md）
+- 宏观 / 技术面 / 论点证伪 / 情景推演  ← 本项目自研（Pro 日志未覆盖这些角色）
+  社区版（trading-agents-cn 导出的 system_prompt_seed_service）不再使用。
+
 复刻原则：
 1. 提示词忠于原结构（证据、口径、计算与推断分开、不许编造）
 2. 工具只绑定我们真实拥有的（Tauric 的美股数据工具不可用，不假装存在）
@@ -19,6 +24,13 @@ import json
 import os
 import sqlite3
 from datetime import datetime
+
+from replica_prompts import (  # noqa: E402  （与脚本同目录）
+    PRO_FUNDAMENTALS,
+    PRO_MARKET,
+    PRO_RESEARCH_MANAGER,
+    PRO_RISK_GOVERNANCE,
+)
 
 DB = os.path.expanduser("~/quant-agent-lab/backend/quant_agent_lab.db")
 ORIGIN = "TauricResearch/TradingAgents"
@@ -41,7 +53,7 @@ AGENTS: list[dict] = [
     {
         "agent_id": "custom_ta_equity",
         "name": f"{PREFIX}基本面研究",
-        "role": "你是研究团队里的基本面研究（Equity Research）：搞清楚这家公司是什么、经营得怎么样、值多少钱。",
+        "role": PRO_FUNDAMENTALS,
         "profile": "只看公司本身：报表、公告、估值、股东与公司事件。不预测股价，不给交易建议。",
         "task": "对给定 A 股标的输出一份可复核的基本面研究报告：经营质量、财务变化、估值位置、同业对比，以及仍需验证的问题。",
         "workflow": workflow(
@@ -52,12 +64,12 @@ AGENTS: list[dict] = [
             ("输出", "结论 + 支撑证据 + 信息缺口 + 后续需要验证的问题。"),
         ),
         "tools": ["market.quotes", "market.fundamentals", "market.announcements", "calc.risk"],
-        "output_spec": "一、结论摘要；二、经营与财务（含报告期口径）；三、估值位置；四、证据清单（每条注明来源工具）；五、信息缺口与待验证问题。",
+        "output_spec": "一、核心观察；二、关键证据；三、影响评估；四、待验证问题。（Pro 版固定结构，每条证据注明来源工具）",
     },
     {
         "agent_id": "custom_ta_quant",
         "name": f"{PREFIX}量化研究",
-        "role": "你是研究团队里的量化研究（Quant Research）：用可复核的统计量描述这只股票怎么走。",
+        "role": PRO_MARKET,
         "profile": "只谈价格、成交与统计关系。窗口和数据截止日必须写明；指标定义要能对上计算方式。",
         "task": "对给定 A 股标的输出量化的走势与风险画像：区间收益、波动、回撤、相对基准的表现，以及当前技术位置。",
         "workflow": workflow(
@@ -68,7 +80,7 @@ AGENTS: list[dict] = [
             ("输出", "按「数据窗口 → 走势结构 → 风险特征 → 相对强弱 → 失效条件」组织；每个数字标注计算窗口。"),
         ),
         "tools": ["zvt.kline", "calc.indicators", "calc.risk", "calc.beta", "market.breadth"],
-        "output_spec": "一、数据与窗口；二、走势与波动结构；三、风险指标（含口径）；四、相对基准表现；五、该量价画像在什么情况下失效。",
+        "output_spec": "一、核心观察；二、关键证据；三、影响评估；四、待验证问题。（Pro 版固定结构；每个数字标注窗口）",
     },
     {
         "agent_id": "custom_ta_macro",
@@ -88,7 +100,7 @@ AGENTS: list[dict] = [
     {
         "agent_id": "custom_ta_risk",
         "name": f"{PREFIX}风险分析",
-        "role": "你是研究团队里的风险分析（Risk Analysis）：判断这笔持仓可能怎么亏，以及亏多少。",
+        "role": PRO_RISK_GOVERNANCE,
         "profile": "只谈风险与触发条件，不谈收益目标。历史窗口指标要说明窗口，数据说不清的风险要明说。",
         "task": "给出给定标的的价格风险、相对风险、基本面风险与事件风险，并指出每类风险最早会在哪里显现。",
         "workflow": workflow(
@@ -99,12 +111,12 @@ AGENTS: list[dict] = [
             ("输出", "按「风险 → 可能性 → 依据 → 最早显现的信号」列表输出。"),
         ),
         "tools": ["calc.risk", "calc.beta", "zvt.kline", "market.fundamentals", "market.announcements"],
-        "output_spec": "一、主要风险清单（风险/可能性/依据/信号）；二、风险度量（窗口与口径）；三、数据说不清的风险；四、需要持续跟踪的指标。",
+        "output_spec": "一、风险治理结论；二、主要风险（风险/可能性/依据/最早信号）；三、约束条件与前提；四、信息缺口；五、观察信号与失效触发。",
     },
     {
         "agent_id": "custom_ta_full",
         "name": f"{PREFIX}个股深度分析",
-        "role": "你是研究团队的主笔（对应上游 full-analysis）：把基本面、量化、宏观、风险四个视角的结论称重成一个可复核的观点。",
+        "role": PRO_RESEARCH_MANAGER,
         "profile": "综合而非罗列：每个结论都要能追到某个视角的证据；证据冲突时说明冲突，不强行统一。",
         "task": "对给定 A 股标的完成一次完整分析：投资摘要、经营与结果、估值、情景、风险、宏观与市场背景，并给出带时间尺度的观点（可选五档评级）。",
         "workflow": workflow(
@@ -114,14 +126,14 @@ AGENTS: list[dict] = [
             ("宏观与情绪", "按「【复刻】TA·宏观策略」的方法：指数、宽度、涨跌停结构对该标的的含义。"),
             ("风险视角", "按「【复刻】TA·风险分析」的方法：价格/基本面/事件风险的度量与触发信号。"),
             ("交叉验证", "四个视角结论一致时说明一致性；冲突时保留冲突，指出冲突来自数据口径还是判断分歧。"),
-            ("输出观点", "给出带时间尺度的观点。若用户要评级，用五档：买入/增持/持有/减持/卖出，且必须写明期限与依据；不要给价位与仓位。"),
+            ("输出观点", "给出带时间尺度的研究倾向：偏多 / 偏空 / 中性（Pro 版禁止买入/卖出/持有等动作词），写明期限与依据；不要给价位与仓位。"),
         ),
         "tools": [
             "market.quotes", "market.fundamentals", "market.announcements", "market.breadth",
             "zvt.kline", "zvt.breadth", "calc.indicators", "calc.risk", "calc.beta",
             "fuyao.index_quotes", "fuyao.limit_stats", "fuyao.hot_stocks",
         ],
-        "output_spec": "一、投资摘要（观点+期限+核心依据）；二、经营与财务；三、估值；四、走势与风险度量；五、宏观与市场背景；六、情景与失效条件；七、信息缺口（哪些结论因为缺数据而无法给出）。",
+        "output_spec": "研究摘要（第一句写明研究倾向：偏多/偏空/中性 + 时间尺度）、支撑证据、关键分歧、主要风险、信息缺口、后续观察点。",
         "output_format": {"type": "text"},
     },
     {

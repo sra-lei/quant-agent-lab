@@ -293,3 +293,40 @@ A 股个股 → 本地不复权日线（em_stock_1d_kdata.db，返回 price_basi
 
 `get_provider("mock")` 仍然可用——单测和「未配置任何 provider」时的兜底还依赖它，
 只是不再作为可选项暴露给用户。
+
+## 提示词切到 Pro 版（2026-12-08）
+
+之前 5 个智能体的 role 是按上游英文 specs（`specs/agents/*.md`）**自己改写**的，
+没有用本机 Pro 部署还原出来的那套。现在换成 Pro 正文，落在 `strategy/replica_prompts.py`。
+
+| 智能体 | 现在用的提示词 | 来源 |
+|---|---|---|
+| `custom_ta_equity` | 基本面分析师 | Pro（日志还原） |
+| `custom_ta_quant` | 市场分析师 | Pro（日志还原） |
+| `custom_ta_risk` | 风险治理经理 | Pro（日志还原） |
+| `custom_ta_full` | 研究经理 | Pro（日志还原） |
+| `custom_ta_macro` | 宏观策略 | 自研（Pro 日志只跑过市场/基本面两个分析师，没有宏观提示词可还原） |
+| `custom_ta_technical` / `thesis` / `scenario` | 技术面 / 论点证伪 / 情景推演 | 自研扩展视角 |
+
+移植时只改两处，其余逐字保留：Pro 的工具名（`get_stock_market_data_unified` 等）换成本项目真实拥有的工具；
+去掉日志尾部的 `trace=-` 标记。
+
+### 行为变化（重要）
+
+Pro 版明确禁止「买入 / 卖出 / 持有」这类动作词，只允许「偏多 / 偏空 / 中性」的研究表述。
+因此主笔（综合分析）的输出从**五档评级**改成了：
+
+```
+研究倾向：中性（适用尺度：未来 1–3 个月）
+```
+
+如果需要恢复五档评级，改 `replica_prompts.PRO_RESEARCH_MANAGER` 的「输出要求」一节即可，
+但那就不是 Pro 原文了。
+
+### 复核方式
+
+```bash
+cd backend && ~/.hermes/hermes-agent/venv/bin/python ../strategy/seed_replica_agents.py
+```
+
+按 agent_id upsert，改完立即生效（智能体配置每次运行时从库里读，不需要重启服务）。
