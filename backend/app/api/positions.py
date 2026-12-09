@@ -12,12 +12,14 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, File, HTTPException, Query, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy import desc
 
 from app.config import settings
 from app.db.models import CashFlow, Position, PositionTrade
+from app.importers.ths_import import apply_import
+from app.importers.ths_statement import StatementError, parse_statement
 from app.db.session import session_scope
 from app.repo import positions as repo
 
@@ -248,6 +250,30 @@ def update_position(position_id: str, body: UpdateIn) -> dict[str, Any]:
         return _serialize(row)
 
 
+@router.post("/import/ths")
+async def import_ths(
+    file: UploadFile = File(...),
+    dry_run: bool = Query(default=True, description="true=只预览不写库"),
+) -> dict[str, Any]:
+    """导入同花顺/券商交割单。
+
+    先 `dry_run=true` 看解析结果与告警，确认无误再 `dry_run=false` 落库。
+    落库只写流水，均价/数量/已实现盈亏由流水重算。
+    """
+    content = await file.read()
+    try:
+        parsed = parse_statement(content, file.filename or "statement.csv")
+    except StatementError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    return apply_import(
+        parsed.rows,
+        warnings=parsed.warnings,
+        skipped=parsed.skipped,
+        dry_run=dry_run,
+    )
+
+
 @router.post("/{position_id}/buy")
 def add_position(position_id: str, body: TradeIn) -> dict[str, Any]:
     """加仓：按加权平均滚动新的成本价。"""
@@ -304,41 +330,8 @@ def sell_position(position_id: str, body: TradeIn) -> dict[str, Any]:
 
 
 def _recalc(db, row: Position) -> None:
-    """按全部流水重算持仓的均价、数量、已实现盈亏与状态。
-
-    流水是唯一事实来源：改过任意一笔的手续费后调用它，派生值自动归位，
-    不需要手工修补均价或盈亏。
-    """
-    trades = (
-        db.query(PositionTrade)
-        .filter(PositionTrade.position_id == row.position_id)
-        .order_by(PositionTrade.trade_date, PositionTrade.created_at)
-        .all()
-    )
-    qty, avg, realized, initial = 0, 0.0, 0.0, 0
-    last_sell_date: str | None = None
-    for t in trades:
-        if t.side == "buy":
-            new_qty = qty + t.quantity
-            fee_part = (t.fee or 0.0) if settings.position_cost_includes_fee else 0.0
-            avg = (avg * qty + t.price * t.quantity + fee_part) / new_qty if new_qty else 0.0
-            qty = new_qty
-            initial += t.quantity
-        else:
-            realized += (t.price - avg) * t.quantity - (t.fee or 0.0)
-            qty -= t.quantity
-            last_sell_date = t.trade_date
-
-    row.avg_cost = round(avg, 3)
-    row.quantity = max(qty, 0)
-    row.initial_quantity = initial
-    row.realized_pnl = round(realized, 4)
-    if row.quantity == 0:
-        row.status = "closed"
-        row.close_date = last_sell_date
-    else:
-        row.status = "holding"
-        row.close_date = None
+    """兼容旧调用：实际计算已下沉到 repo，导入等其它入口复用同一套口径。"""
+    repo.recalc(db, row)
 
 
 @router.put("/{position_id}/trades/{trade_id}")

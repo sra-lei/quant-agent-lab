@@ -18,13 +18,14 @@ import {
   Tabs,
   Tag,
   Typography,
+  Upload,
   message,
 } from 'antd'
 import dayjs, { type Dayjs } from 'dayjs'
-import { PlusOutlined, SwapOutlined } from '@ant-design/icons'
+import { PlusOutlined, SwapOutlined, UploadOutlined } from '@ant-design/icons'
 
 import StockCode from '../components/StockCode'
-import { api, type CashFlow, type Holding, type PositionTrade } from '../api/client'
+import { api, type CashFlow, type Holding, type PositionTrade, type ThsImportResult } from '../api/client'
 
 const { Text } = Typography
 const UP = '#f5222d'
@@ -131,6 +132,30 @@ export default function Positions() {
       void qc.invalidateQueries({ queryKey: ['cash-flows'] })
       message.success('流水已删除')
     },
+  })
+
+  const [importOpen, setImportOpen] = useState(false)
+  const [importFile, setImportFile] = useState<File | null>(null)
+  const [importResult, setImportResult] = useState<ThsImportResult | null>(null)
+
+  const previewImport = useMutation({
+    mutationFn: (file: File) => api.importThs(file, true),
+    onSuccess: (r) => setImportResult(r),
+    onError: (e: Error) => message.error(`解析失败：${e.message}`),
+  })
+
+  const commitImport = useMutation({
+    mutationFn: (file: File) => api.importThs(file, false),
+    onSuccess: (r) => {
+      message.success(
+        `已导入 ${r.summary.imported} 笔流水，涉及 ${r.summary.affected_positions} 个持仓`,
+      )
+      setImportOpen(false)
+      setImportFile(null)
+      setImportResult(null)
+      refresh()
+    },
+    onError: (e: Error) => message.error(`导入失败：${e.message}`),
   })
 
   const remove = useMutation({
@@ -468,6 +493,9 @@ export default function Positions() {
             value={s?.closed_win_rate == null ? '—' : `${s.closed_win_rate.toFixed(1)}%`}
             valueStyle={{ fontSize: 20 }}
           />
+          <Button icon={<UploadOutlined />} onClick={() => setImportOpen(true)}>
+            导入交割单
+          </Button>
           <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>
             添加持仓
           </Button>
@@ -811,6 +839,132 @@ export default function Positions() {
           </Text>
         </div>
       </Drawer>
+
+      <Modal
+        title="导入同花顺交割单"
+        open={importOpen}
+        width={860}
+        okText={importResult ? `确认导入（${importResult.summary.imported} 笔）` : '请先选择文件'}
+        okButtonProps={{ disabled: !importResult || importResult.summary.imported === 0 }}
+        confirmLoading={commitImport.isPending}
+        onOk={() => importFile && commitImport.mutate(importFile)}
+        onCancel={() => {
+          setImportOpen(false)
+          setImportFile(null)
+          setImportResult(null)
+        }}
+        destroyOnHidden
+      >
+        <Space direction="vertical" size={12} style={{ width: '100%' }}>
+          <Text type="secondary" style={{ fontSize: 12 }}>
+            支持券商导出的 CSV / TXT / XLSX（交割单，需含成交日期、证券代码、买卖方向、成交数量）。
+            先预览再确认，重复导入同一个文件不会产生重复流水。
+          </Text>
+
+          <Upload
+            accept=".csv,.txt,.xlsx,.xls"
+            maxCount={1}
+            showUploadList={false}
+            beforeUpload={(file) => {
+              setImportFile(file)
+              setImportResult(null)
+              previewImport.mutate(file)
+              return false
+            }}
+          >
+            <Button icon={<UploadOutlined />} loading={previewImport.isPending}>
+              {importFile ? importFile.name : '选择交割单文件'}
+            </Button>
+          </Upload>
+
+          {importResult && (
+            <>
+              <Space size={24} wrap>
+                <Statistic title="解析行数" value={importResult.summary.total_rows} />
+                <Statistic title="可导入" value={importResult.summary.imported} />
+                <Statistic title="重复跳过" value={importResult.summary.duplicate} />
+                <Statistic title="新建持仓" value={importResult.summary.created_positions} />
+                <Statistic title="涉及持仓" value={importResult.summary.affected_positions} />
+              </Space>
+
+              {importResult.summary.skipped > 0 && (
+                <Alert
+                  type="warning"
+                  showIcon
+                  message={`有 ${importResult.summary.skipped} 行未导入`}
+                  description={
+                    <div style={{ maxHeight: 96, overflowY: 'auto', fontSize: 12 }}>
+                      {importResult.skipped_rows.map((r, i) => (
+                        <div key={i}>
+                          第 {r.row} 行 {r.code}：{r.reason}
+                        </div>
+                      ))}
+                      {importResult.warnings.map((w, i) => (
+                        <div key={`w-${i}`}>{w}</div>
+                      ))}
+                    </div>
+                  }
+                />
+              )}
+
+              <Table
+                size="small"
+                rowKey={(r, i) => `${r.trade_date}-${r.stock_code}-${i}`}
+                dataSource={importResult.preview.slice(0, 50)}
+                pagination={false}
+                scroll={{ y: 260 }}
+                columns={[
+                  { title: '日期', dataIndex: 'trade_date', width: 100 },
+                  { title: '代码', dataIndex: 'stock_code', width: 84 },
+                  { title: '名称', dataIndex: 'stock_name', width: 90 },
+                  {
+                    title: '方向',
+                    dataIndex: 'side',
+                    width: 64,
+                    render: (v: string) =>
+                      v === 'buy' ? <Tag color="red">买入</Tag> : <Tag color="green">卖出</Tag>,
+                  },
+                  { title: '数量', dataIndex: 'quantity', width: 80 },
+                  {
+                    title: '价格',
+                    dataIndex: 'price',
+                    width: 90,
+                    render: (v: number) => v.toFixed(3),
+                  },
+                  {
+                    title: '费用',
+                    dataIndex: 'fee',
+                    width: 80,
+                    render: (v: number) => v.toFixed(2),
+                  },
+                  {
+                    title: '处理',
+                    dataIndex: 'action',
+                    width: 110,
+                    render: (v: string, r) =>
+                      v === 'duplicate' ? (
+                        <Tag>已存在</Tag>
+                      ) : v === 'skipped' ? (
+                        <Tooltip title={r.note}>
+                          <Tag color="orange">跳过</Tag>
+                        </Tooltip>
+                      ) : v === 'new_position' ? (
+                        <Tag color="blue">新建持仓</Tag>
+                      ) : (
+                        <Tag color="green">追加流水</Tag>
+                      ),
+                  },
+                ]}
+              />
+              {importResult.preview_truncated && (
+                <Text type="secondary" style={{ fontSize: 12 }}>
+                  仅预览前 50 行，实际导入 {importResult.summary.imported} 笔。
+                </Text>
+              )}
+            </>
+          )}
+        </Space>
+      </Modal>
     </Space>
   )
 }

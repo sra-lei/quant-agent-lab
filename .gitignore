@@ -33,3 +33,6 @@ dist-ssr/
 
 # 本地缓存（运行时生成）
 .cache/
+
+# 运行日志目录（uvicorn 等）
+/logs/

@@ -11,6 +11,8 @@ from typing import Any
 
 import pandas as pd
 
+from app.config import settings
+
 KDATA = os.path.expanduser("~/zvt-home/data/em/em_stock_1d_kdata.db")
 META = os.path.expanduser("~/zvt-home/data/em/em_stock_meta.db")
 
@@ -138,3 +140,42 @@ def enrich(item: dict[str, Any], quote: dict[str, Any] | None) -> dict[str, Any]
         "today_pnl": round(today_pnl, 2) if today_pnl is not None else None,
         "to_stop_pct": round(to_stop, 2) if to_stop is not None else None,
     }
+
+def recalc(db, row) -> None:
+    """按全部流水重算持仓的均价、数量、已实现盈亏与状态。
+
+    流水是唯一事实来源：改过任意一笔手续费、或从交割单批量导入后调用它，
+    派生值自动归位，不需要手工修补均价或盈亏。
+    """
+    from app.db.models import PositionTrade  # 局部导入，避免 repo 层与 models 循环依赖
+
+    trades = (
+        db.query(PositionTrade)
+        .filter(PositionTrade.position_id == row.position_id)
+        .order_by(PositionTrade.trade_date, PositionTrade.created_at)
+        .all()
+    )
+    qty, avg, realized, initial = 0, 0.0, 0.0, 0
+    last_sell_date: str | None = None
+    for t in trades:
+        if t.side == "buy":
+            new_qty = qty + t.quantity
+            fee_part = (t.fee or 0.0) if settings.position_cost_includes_fee else 0.0
+            avg = (avg * qty + t.price * t.quantity + fee_part) / new_qty if new_qty else 0.0
+            qty = new_qty
+            initial += t.quantity
+        else:
+            realized += (t.price - avg) * t.quantity - (t.fee or 0.0)
+            qty -= t.quantity
+            last_sell_date = t.trade_date
+
+    row.avg_cost = round(avg, 3)
+    row.quantity = max(qty, 0)
+    row.initial_quantity = initial
+    row.realized_pnl = round(realized, 4)
+    if row.quantity == 0:
+        row.status = "closed"
+        row.close_date = last_sell_date
+    else:
+        row.status = "holding"
+        row.close_date = None

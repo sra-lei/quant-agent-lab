@@ -20,6 +20,9 @@ export const put = <T,>(path: string, body: unknown) =>
 export const patch = <T,>(path: string, body: unknown) =>
   request<T>(path, { method: 'PATCH', body: JSON.stringify(body) })
 export const del = <T,>(path: string) => request<T>(path, { method: 'DELETE' })
+// multipart 上传：不能带 Content-Type，交给浏览器补 boundary
+export const postForm = <T,>(path: string, form: FormData) =>
+  request<T>(path, { method: 'POST', body: form, headers: undefined })
 
 // ---------------------------------------------------------------- types
 export type Stance = 'long' | 'watch' | 'avoid'
@@ -551,6 +554,38 @@ export interface StrategyRunSummary {
 }
 
 // ------------------------------------------------------------------ 持仓
+export interface ThsImportRow {
+  trade_date: string
+  stock_code: string
+  stock_name: string
+  side: 'buy' | 'sell'
+  quantity: number
+  price: number
+  fee: number
+  action: 'new_position' | 'add_trade' | 'duplicate' | 'skipped'
+  note: string
+}
+
+export interface ThsImportResult {
+  dry_run: boolean
+  summary: {
+    total_rows: number
+    imported: number
+    duplicate: number
+    skipped: number
+    created_positions: number
+    affected_positions: number
+    buy: number
+    sell: number
+    amount: number
+  }
+  preview: ThsImportRow[]
+  preview_truncated: boolean
+  skipped_rows: { row: number; code: string; reason: string }[]
+  warnings: string[]
+  affected_position_ids: string[]
+}
+
 export interface Holding {
   position_id: string
   stock_code: string
@@ -923,6 +958,11 @@ export const api = {
   buyPosition: (id: string, body: TradePayload) => post<Holding>(`/positions/${id}/buy`, body),
   sellPosition: (id: string, body: TradePayload) => post<Holding>(`/positions/${id}/sell`, body),
   positionTrades: (id: string) => get<PositionTrade[]>(`/positions/${id}/trades`),
+  importThs: (file: File, dryRun: boolean) => {
+    const form = new FormData()
+    form.append('file', file)
+    return postForm<ThsImportResult>(`/positions/import/ths?dry_run=${dryRun}`, form)
+  },
   updateTrade: (id: string, tradeId: string, body: { fee?: number; note?: string }) =>
     put<Holding>(`/positions/${id}/trades/${tradeId}`, body),
   deletePosition: (id: string) => del<{ deleted: string }>(`/positions/${id}`),
