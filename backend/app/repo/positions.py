@@ -152,7 +152,7 @@ def recalc(db, row) -> None:
     trades = (
         db.query(PositionTrade)
         .filter(PositionTrade.position_id == row.position_id)
-        .order_by(PositionTrade.trade_date, PositionTrade.created_at)
+        .order_by(PositionTrade.trade_date, PositionTrade.trade_time, PositionTrade.created_at)
         .all()
     )
     qty, avg, realized, initial = 0, 0.0, 0.0, 0
@@ -165,8 +165,13 @@ def recalc(db, row) -> None:
             qty = new_qty
             initial += t.quantity
         else:
-            realized += (t.price - avg) * t.quantity - (t.fee or 0.0)
-            qty -= t.quantity
+            # 卖出可能包含「交割单开始之前就持有」的股份，那部分成本未知：
+            # 只对能对上已知持仓的部分计盈亏，其余只减数量，避免凭空造出利润
+            matched = min(t.quantity, qty)
+            if matched > 0:
+                fee_part = (t.fee or 0.0) * matched / t.quantity
+                realized += (t.price - avg) * matched - fee_part
+            qty = max(qty - t.quantity, 0)
             last_sell_date = t.trade_date
 
     row.avg_cost = round(avg, 3)

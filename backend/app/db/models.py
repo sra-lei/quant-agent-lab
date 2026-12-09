@@ -342,6 +342,8 @@ class PositionTrade(Base):
     #: buy / sell
     side: Mapped[str] = mapped_column(String(8))
     trade_date: Mapped[str] = mapped_column(String(16))
+    #: 成交时间 HH:MM:SS，交割单导入时带上；手工录入为空
+    trade_time: Mapped[str] = mapped_column(String(8), default="")
     price: Mapped[float] = mapped_column(Float)
     quantity: Mapped[int] = mapped_column(Integer)
     fee: Mapped[float] = mapped_column(Float, default=0.0)

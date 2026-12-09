@@ -27,7 +27,8 @@ import pandas as pd
 
 # 列名别名（已做去空格/括号归一）
 _ALIASES: dict[str, tuple[str, ...]] = {
-    "date": ("成交日期", "发生日期", "交易日期", "日期", "成交时间"),
+    "date": ("成交日期", "发生日期", "交易日期", "日期"),
+    "time": ("成交时间", "委托时间", "时间"),
     "code": ("证券代码", "股票代码", "代码", "证券编号"),
     "name": ("证券名称", "股票名称", "名称", "证券简称"),
     "side": ("操作", "买卖标志", "业务名称", "摘要", "委托方向", "买卖方向", "成交类型"),
@@ -51,6 +52,7 @@ class StatementError(ValueError):
 @dataclass
 class ParsedRow:
     trade_date: str
+    trade_time: str
     stock_code: str
     stock_name: str
     side: str
@@ -84,6 +86,18 @@ def _num(value: Any) -> float | None:
         return float(text)
     except ValueError:
         return None
+
+
+def _norm_time(value: Any) -> str:
+    """把 09:55:58 / 095558 / 9:5:8 统一成 HH:MM:SS，缺失给 00:00:00。"""
+    text = str(value or "").strip()
+    m = re.match(r"^(\d{1,2}):?(\d{2}):?(\d{2})$", text)
+    if not m:
+        return "00:00:00"
+    h, mi, sec = (int(x) for x in m.groups())
+    if h > 23 or mi > 59 or sec > 59:
+        return "00:00:00"
+    return f"{h:02d}:{mi:02d}:{sec:02d}"
 
 
 def _norm_date(value: Any) -> str | None:
@@ -252,6 +266,7 @@ def parse_statement(content: bytes, filename: str) -> ParseResult:
         result.rows.append(
             ParsedRow(
                 trade_date=trade_date,
+                trade_time=_norm_time(_cell(row, cols.get("time"))),
                 stock_code=code,
                 stock_name=name,
                 side=side,
@@ -263,14 +278,18 @@ def parse_statement(content: bytes, filename: str) -> ParseResult:
             )
         )
 
-    result.rows.sort(key=lambda r: r.trade_date)
+    # 必须按「日期 + 时间」升序：同一交易日里先卖后买会导致卖出被当成无底仓而跳过
+    result.rows.sort(key=lambda r: (r.trade_date, r.trade_time))
     if not result.rows:
         raise StatementError("没有解析到任何买卖记录，请确认导出的是交割单而不是持仓表")
     return result
 
 
 def dedupe_key(row: ParsedRow) -> str:
-    return f"{row.stock_code}|{row.side}|{row.trade_date}|{row.quantity}|{row.price:.3f}|{row.fee:.2f}"
+    return (
+        f"{row.stock_code}|{row.side}|{row.trade_date}|{row.trade_time}"
+        f"|{row.quantity}|{row.price:.3f}|{row.fee:.2f}"
+    )
 
 
 def new_trade_id() -> str:

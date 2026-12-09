@@ -20,6 +20,9 @@ SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False
 
 #: 轻量迁移：新增字段用 ALTER TABLE 补，不引入 alembic
 _ADDED_COLUMNS = {
+    "position_trades": {
+        "trade_time": "TEXT DEFAULT ''",
+    },
     "agent_configs": {
         "profile": "TEXT DEFAULT ''",
         "task": "TEXT DEFAULT ''",

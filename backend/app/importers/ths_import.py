@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from typing import Any
 
 from app.db.models import Position, PositionTrade
@@ -28,20 +29,29 @@ PREVIEW_LIMIT = 300
 WARN_LIMIT = 50
 
 
-def _trade_key(code: str, side: str, trade_date: str, quantity: int, price: float, fee: float) -> str:
-    return f"{code}|{side}|{trade_date}|{quantity}|{price:.3f}|{fee:.2f}"
+def _trade_key(code: str, side: str, trade_date: str, trade_time: str, quantity: int, price: float, fee: float) -> str:
+    return f"{code}|{side}|{trade_date}|{trade_time}|{quantity}|{price:.3f}|{fee:.2f}"
 
 
-def _existing_keys(db) -> set[str]:
+def _existing_keys(db) -> tuple[Counter, Counter]:
+    """返回 (带时间的精确键, 不带时间的兼容键)。
+
+    兼容键用于早期导入的流水（`trade_time` 为空）：没有它，升级后再导同一份文件
+    会判不出重复，把整份成交又插一遍——实测把余额扣成了负数。
+    """
     rows = (
         db.query(PositionTrade, Position)
         .join(Position, Position.position_id == PositionTrade.position_id)
         .all()
     )
-    return {
-        _trade_key(p.stock_code, t.side, t.trade_date, int(t.quantity), float(t.price), float(t.fee or 0))
-        for t, p in rows
-    }
+    exact: Counter = Counter()
+    legacy: Counter = Counter()
+    for t, p in rows:
+        qty, price, fee = int(t.quantity), float(t.price), float(t.fee or 0)
+        exact[_trade_key(p.stock_code, t.side, t.trade_date, t.trade_time or "", qty, price, fee)] += 1
+        if not (t.trade_time or ""):
+            legacy[f"{p.stock_code}|{t.side}|{t.trade_date}|{qty}|{price:.3f}|{fee:.2f}"] += 1
+    return exact, legacy
 
 
 def apply_import(
@@ -55,7 +65,7 @@ def apply_import(
     skipped_rows = list(skipped or [])
 
     with session_scope() as db:
-        existing = _existing_keys(db)
+        existing, legacy = _existing_keys(db)
         open_positions: dict[str, Position] = {
             p.stock_code: p
             for p in db.query(Position)
@@ -74,7 +84,21 @@ def apply_import(
 
         for row in rows:
             key = dedupe_key(row)
-            if key in existing:
+            key_legacy = f"{row.stock_code}|{row.side}|{row.trade_date}|{row.quantity}|{row.price:.3f}|{row.fee:.2f}"
+
+            # 用计数器而不是集合：交割单里同一时刻、同价同量的两笔（如 15:00:00 的
+            # 两笔 1000 股卖出）是真实的两笔，必须都导进来；而整份文件重复导入时
+            # 计数会被逐条消耗掉，仍然全部判为重复。
+            if existing.get(key, 0) > 0:
+                existing[key] -= 1
+                is_duplicate = True
+            elif row.trade_time and legacy.get(key_legacy, 0) > 0:
+                legacy[key_legacy] -= 1
+                is_duplicate = True
+            else:
+                is_duplicate = False
+
+            if is_duplicate:
                 duplicates += 1
                 preview.append(
                     {
@@ -93,30 +117,33 @@ def apply_import(
 
             pos = open_positions.get(row.stock_code)
 
-            if row.side == "sell":
-                if pos is None or running_qty.get(pos.position_id, 0) < row.quantity:
-                    reason = (
-                        "没有对应持仓（导入区间内没有买入记录）"
-                        if pos is None
-                        else f"卖出 {row.quantity} 股超过可用 {running_qty.get(pos.position_id, 0)} 股"
-                    )
-                    msg = f"{row.stock_code} {row.trade_date} 卖出 {row.quantity} 股被跳过：{reason}"
-                    notes.append(msg)
-                    skipped_sells += 1
-                    preview.append(
-                        {
-                            "trade_date": row.trade_date,
-                            "stock_code": row.stock_code,
-                            "stock_name": row.stock_name,
-                            "side": row.side,
-                            "quantity": row.quantity,
-                            "price": row.price,
-                            "fee": row.fee,
-                            "action": "skipped",
-                            "note": reason,
-                        }
-                    )
-                    continue
+            if row.side == "sell" and pos is None:
+                # 文件开始前就没有这只票的任何买入：没有持仓可减，也没有成本可算
+                reason = "没有对应持仓（导入区间内没有买入记录）"
+                notes.append(f"{row.stock_code} {row.trade_date} 卖出 {row.quantity} 股被跳过：{reason}")
+                skipped_sells += 1
+                preview.append(
+                    {
+                        "trade_date": row.trade_date,
+                        "stock_code": row.stock_code,
+                        "stock_name": row.stock_name,
+                        "side": row.side,
+                        "quantity": row.quantity,
+                        "price": row.price,
+                        "fee": row.fee,
+                        "action": "skipped",
+                        "note": reason,
+                    }
+                )
+                continue
+
+            if row.side == "sell" and running_qty.get(pos.position_id, 0) < row.quantity:
+                # 卖出里包含交割单开始之前就持有的股份：照常减仓，但不为这部分造假利润
+                gap = row.quantity - running_qty.get(pos.position_id, 0)
+                notes.append(
+                    f"{row.stock_code} {row.trade_date} 卖出 {row.quantity} 股中有 {gap} 股"
+                    f"属于交割单开始前的持仓，成本未知，未计入盈亏"
+                )
 
             action = "add_trade"
             if pos is None:
@@ -160,6 +187,7 @@ def apply_import(
                         position_id=pos.position_id,
                         side=row.side,
                         trade_date=row.trade_date,
+                        trade_time=row.trade_time,
                         price=row.price,
                         quantity=row.quantity,
                         fee=row.fee,
@@ -170,7 +198,6 @@ def apply_import(
             running_qty[pos.position_id] = running_qty.get(pos.position_id, 0) + (
                 row.quantity if row.side == "buy" else -row.quantity
             )
-            existing.add(key)
             imported += 1
             if pos.position_id not in touched:
                 touched.append(pos.position_id)
