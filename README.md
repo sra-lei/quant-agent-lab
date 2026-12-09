@@ -114,6 +114,9 @@ v0.1 — **文档 + 骨架**。接口、契约、数据流已定型；Agent 的�
 支持**导入同花顺/券商交割单**（CSV/TXT/XLSX，先预览再确认，重复导入幂等）。
 详见 [docs/30-交割单导入.md](docs/30-交割单导入.md)。
 
+交易复盘用统一口径：`python strategy/analyze_positions.py`，
+基线与改进方案见 [docs/31-交易分析基线与改进方案.md](docs/31-交易分析基线与改进方案.md)。
+
 路线见 [docs/05-路线图.md](docs/05-路线图.md)。
 
 ## License
