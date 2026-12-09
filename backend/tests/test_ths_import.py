@@ -133,3 +133,27 @@ def test_sell_without_position_is_skipped(db_session):
     assert result["summary"]["skipped"] >= 1
     with db_session() as db:
         assert db.query(Position).count() == 0
+
+
+def test_xls_that_is_actually_gbk_tsv():
+    """.xls 扩展名但内容是 GBK 制表符文本——券商导出的常见形态，必须按文本解析。"""
+    header = "\t".join(["成交日期", "成交时间", "证券代码", "证券名称", "操作", "成交数量", "成交均价", "成交金额", "手续费", "印花税", "过户费"])
+    row = "\t".join(["20261208", "13:56:06", "301655", "绿控传动", "证券买入", "1000.000", "17.170", "17170.000", "5.000", "0.000", "0.000"])
+    content = (header + "\r\n" + row + "\r\n").encode("gbk")
+
+    parsed = parse_statement(content, "table-year.xls")
+    assert len(parsed.rows) == 1
+    assert parsed.rows[0].stock_code == "301655"
+    assert parsed.rows[0].side == "buy"
+
+
+def test_negative_quantity_uses_absolute_value():
+    rows = [
+        ["成交日期", "证券代码", "证券名称", "操作", "成交数量", "成交均价", "手续费"],
+        ["20261208", "301655", "绿控传动", "证券卖出", "-2300.000", "17.170", "5.00"],
+        ["20261204", "301655", "绿控传动", "证券买入", "3300.000", "17.415", "0.00"],
+    ]
+    parsed = parse_statement(_csv_bytes(rows, "utf-8"), "s.csv")
+    by_side = {r.side: r for r in parsed.rows}
+    assert by_side["sell"].quantity == 2300
+    assert by_side["buy"].quantity == 3300

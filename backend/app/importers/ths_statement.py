@@ -100,15 +100,29 @@ def _norm_date(value: Any) -> str | None:
     return None
 
 
+def _looks_binary(content: bytes) -> bool:
+    """有大量控制字符就当二进制；纯文本（含 GBK）不算。"""
+    sample = content[:4096]
+    if not sample:
+        return False
+    control = sum(1 for b in sample if b < 9 or (13 < b < 32))
+    return control / len(sample) > 0.05
+
+
 def _rows_from_file(content: bytes, filename: str) -> list[list[str]]:
     """读成二维字符串数组。
 
     CSV 用 csv.reader 而不是 pandas：交割单常见的「标题行 2 列 + 明细 10 列」
     会让 pandas 直接抛 ParserError，而 csv.reader 天然容忍不等长的行。
     """
+    # 按文件头判断真实类型：券商导出的 .xls 经常实际是 GBK 制表符文本，
+    # 只看扩展名会把它丢给 xlrd，然后报「Excel 文件格式不对」
+    head = content[:8]
     suffix = Path(filename).suffix.lower()
-    if suffix in {".xlsx", ".xls"}:
-        engine = "openpyxl" if suffix == ".xlsx" else "xlrd"
+    is_xlsx = head.startswith(b"PK\x03\x04")
+    is_xls = head.startswith(b"\xd0\xcf\x11\xe0")
+    if is_xlsx or is_xls or (suffix in {".xlsx", ".xls"} and _looks_binary(content)):
+        engine = "openpyxl" if (is_xlsx or suffix == ".xlsx") else "xlrd"
         try:
             frame = pd.read_excel(io.BytesIO(content), header=None, dtype=str, engine=engine)
         except Exception as exc:  # noqa: BLE001
@@ -222,6 +236,8 @@ def parse_statement(content: bytes, filename: str) -> ParseResult:
             continue
 
         quantity = _num(_cell(row, cols["qty"]))
+        if quantity is not None:
+            quantity = abs(quantity)
         price = _num(_cell(row, cols.get("price")))
         amount = _num(_cell(row, cols.get("amount")))
         if price is None and amount and quantity:
